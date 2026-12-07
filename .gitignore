@@ -1,0 +1,42 @@
+# Local planning notes (not published)
+PLAN.md
+
+# Claude Code local state
+.claude/settings.local.json
+.claude/.cc-writes/
+
+# Go build and test output
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+go.work
+go.work.sum
+vendor/
+
+# Runtime data from local clusters
+/data/
+*.log
+tmp/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Docker
+docker-compose.override.yml
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
