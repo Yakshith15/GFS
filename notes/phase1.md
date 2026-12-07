@@ -161,6 +161,16 @@ Grouped by receiver, which gives **2 gRPC services**.
 - master → chunkserver: create empty chunk: handle → OK / error
 
 Notes:
+- As built in `proto/`: one `GetChunkAddresses` call with a READ/WRITE flag
+  (READ = 0, so the default never creates chunks). The reply includes the
+  file's chunk count, so `get` knows which indexes exist.
+  `GetFileChunkMapping` was dropped as redundant.
+- **Empty index list = "just give me the count".** `get` sends an empty list
+  first, then asks for the indexes it now knows exist.
+- End of file on reads: **no flag.** Fewer bytes than requested means the read
+  hit the end. The client must check this.
+- The chunkserver must reject writes where offset + data length goes past the
+  chunk size. The proto can't enforce it.
 - The master doesn't need the byte offset, only path + chunk index.
 - The heartbeat must carry the server's listening address. The address the
   master sees on the connection is the outgoing port, not the one clients can
