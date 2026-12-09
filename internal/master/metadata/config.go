@@ -24,7 +24,7 @@ func DefaultConfig() Config {
 		HeartbeatInterval:    30 * time.Second,
 		MissedHeartbeatLimit: 3,
 		CreateChunkTimeout:   5 * time.Second,
-		StartupGracePeriod:   30 * time.Second,
+		StartupGracePeriod:   90 * time.Second,
 	}
 }
 
