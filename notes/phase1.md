@@ -189,6 +189,16 @@ Notes:
   The master can't start chunkservers. It only learns about one from its
   first heartbeat.
 
+## Paths
+- A valid path starts with `/`, and `/` is the only separator.
+- Rejected with `ErrInvalidPath`:
+  - empty segments (`/a//b.txt`)
+  - the root `/` on its own
+  - a trailing slash (`/a/`)
+  - `.` or `..` segments
+- Checked by every store method that takes a path: `CreateFile` and
+  `GetChunks`.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
