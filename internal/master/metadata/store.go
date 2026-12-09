@@ -13,29 +13,11 @@ import (
 )
 
 const replicationFactor = 3
-const maxChunksPerFile = 50
 
 var ErrFileExists = errors.New("file already exists")
 var ErrFileNotFound = errors.New("file not found")
 var ErrChunkNotFound = errors.New("chunk not found")
-var ErrInvalidIndex = errors.New("invalid chunk index")
-
-func normalizeIndexes(indexes []uint64) ([]uint64, error) {
-	seen := make(map[uint64]struct{}, len(indexes))
-	out := make([]uint64, 0, len(indexes))
-	for _, idx := range indexes {
-		if idx >= maxChunksPerFile {
-			return nil, ErrInvalidIndex
-		}
-		if _, dup := seen[idx]; dup {
-			continue
-		}
-		seen[idx] = struct{}{}
-		out = append(out, idx)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out, nil
-}
+var ErrNotEnoughServers = errors.New("not enough live chunkservers")
 
 type serverInfo struct {
 	lastSeen time.Time
@@ -114,7 +96,7 @@ func (s *MetadataStore) GetChunksForWrite(filePath string, indexes []uint64) ([]
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := s.ensureChunks(filePath, indexes); err != nil {
+	if err := s.createMissingChunks(filePath, indexes); err != nil {
 		return nil, 0, err
 	}
 	return s.lookupChunks(filePath, indexes)
@@ -144,7 +126,7 @@ func (s *MetadataStore) lookupChunks(filePath string, indexes []uint64) ([]Chunk
 	return s.chunkInfosLocked(chunks, valid), count, nil
 }
 
-func (s *MetadataStore) ensureChunks(filePath string, indexes []uint64) error {
+func (s *MetadataStore) createMissingChunks(filePath string, indexes []uint64) error {
 	if len(indexes) == 0 {
 		return nil
 	}
@@ -155,28 +137,51 @@ func (s *MetadataStore) ensureChunks(filePath string, indexes []uint64) error {
 		}
 	}
 
-	s.rw.Lock()
+	s.rw.RLock()
 	chunks, exists := s.fileChunks[filePath]
+	start := uint64(len(chunks))
+	s.rw.RUnlock()
 	if !exists {
-		s.rw.Unlock()
 		return ErrFileNotFound
 	}
-	created := make([]uint64, 0)
-	for uint64(len(chunks)) <= maxIdx {
+
+	for idx := start; idx <= maxIdx; idx++ {
+		s.rw.Lock()
 		handle := s.nextHandle
 		s.nextHandle++
-		chunks = append(chunks, handle)
-		created = append(created, handle)
-	}
-	s.fileChunks[filePath] = chunks
-	s.rw.Unlock()
+		s.rw.Unlock()
 
-	for _, handle := range created {
-		if err := s.CreateChunk(handle); err != nil {
+		placed, err := s.CreateChunk(handle)
+		if err != nil {
 			return err
 		}
+
+		s.rw.Lock()
+		chunks, exists := s.fileChunks[filePath]
+		if !exists {
+			s.rw.Unlock()
+			return ErrFileNotFound
+		}
+		if uint64(len(chunks)) == idx {
+			s.fileChunks[filePath] = append(chunks, handle)
+			s.recordLocationsLocked(handle, placed)
+		}
+		s.rw.Unlock()
 	}
 	return nil
+}
+
+func (s *MetadataStore) recordLocationsLocked(handle uint64, addresses []string) {
+	if s.chunkServers[handle] == nil {
+		s.chunkServers[handle] = make(map[string]struct{})
+	}
+	for _, addr := range addresses {
+		s.chunkServers[handle][addr] = struct{}{}
+		if s.serverChunks[addr] == nil {
+			s.serverChunks[addr] = make(map[uint64]struct{})
+		}
+		s.serverChunks[addr][handle] = struct{}{}
+	}
 }
 
 func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []ChunkInfo {
@@ -197,7 +202,7 @@ func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []Ch
 	return out
 }
 
-func (s *MetadataStore) CreateChunk(chunkHandle uint64) error {
+func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 	s.rw.Lock()
 	type candidate struct {
 		addr  string
@@ -212,7 +217,7 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) error {
 	}
 	if len(live) < replicationFactor {
 		s.rw.Unlock()
-		return errors.New("not enough live chunkservers")
+		return nil, ErrNotEnoughServers
 	}
 	sort.Slice(live, func(i, j int) bool {
 		if live[i].count != live[j].count {
@@ -220,40 +225,29 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) error {
 		}
 		return live[i].addr < live[j].addr
 	})
-	chosen := append([]candidate(nil), live[:replicationFactor]...)
 	s.rw.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	placed := make([]string, 0, replicationFactor)
-	for _, c := range chosen {
+	for _, c := range live {
+		if len(placed) == replicationFactor {
+			break
+		}
 		conn, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
-			return err
+			continue
 		}
 		resp, err := proto.NewChunkServerServiceClient(conn).CreateChunk(ctx, &proto.CreateChunkRequest{ChunkHandle: chunkHandle})
 		conn.Close()
-		if err != nil {
-			return err
-		}
-		if resp.GetStatus() != proto.Status_OK {
-			return errors.New("chunkserver rejected create")
+		if err != nil || resp.GetStatus() != proto.Status_OK {
+			continue
 		}
 		placed = append(placed, c.addr)
 	}
-
-	s.rw.Lock()
-	defer s.rw.Unlock()
-	if s.chunkServers[chunkHandle] == nil {
-		s.chunkServers[chunkHandle] = make(map[string]struct{})
+	if len(placed) < replicationFactor {
+		return nil, ErrNotEnoughServers
 	}
-	for _, addr := range placed {
-		s.chunkServers[chunkHandle][addr] = struct{}{}
-		if s.serverChunks[addr] == nil {
-			s.serverChunks[addr] = make(map[uint64]struct{})
-		}
-		s.serverChunks[addr][chunkHandle] = struct{}{}
-	}
-	return nil
+	return placed, nil
 }

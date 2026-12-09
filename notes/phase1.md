@@ -200,6 +200,20 @@ Notes:
   The master can't start chunkservers. It only learns about one from its
   first heartbeat.
 
+## Creating chunks on write (`createMissingChunks`)
+- A handle goes into the file's chunk list **only after** its chunkservers
+  have created it, so no one is ever handed a chunk with zero locations.
+- **Placement with retries:** live servers sorted by fewest chunks; try each
+  in turn until `replicationFactor` succeed. If the list runs out →
+  `ErrNotEnoughServers`, and the write fails.
+- **Partial creates aren't rolled back.** Servers that did create the chunk
+  keep it as an orphan: nothing refers to it, so no client reaches it. Phase 5
+  GC deletes it. (Eager delete can fail too; lazy GC is simpler. Paper §4.4.)
+- **Concurrent creators: check on return.** If another writer filled the
+  index while this one was creating, this one's chunk is dropped (orphan).
+- **Several new chunks, one fails:** keep the successful prefix, stop, return
+  the error. The file's chunk list never has a gap.
+
 ## Paths
 - A valid path starts with `/`, and `/` is the only separator.
 - Rejected with `ErrInvalidPath`:
