@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,31 +15,18 @@ import (
 const replicationFactor = 3
 
 var ErrFileExists = errors.New("file already exists")
-var FileNotFound = errors.New("No file found")
-var ChunkIDNotFound = errors.New("Chunk index not found")
-var ErrInvalidPath = errors.New("invalid path")
-
-func validatePath(filePath string) error {
-	if !strings.HasPrefix(filePath, "/") {
-		return ErrInvalidPath
-	}
-	for segment := range strings.SplitSeq(filePath[1:], "/") {
-		if segment == "" || segment == "." || segment == ".." {
-			return ErrInvalidPath
-		}
-	}
-	return nil
-}
+var ErrFileNotFound = errors.New("file not found")
+var ErrChunkNotFound = errors.New("chunk not found")
 
 type serverInfo struct {
 	lastSeen time.Time
 	alive    bool
 }
 
-type chunkDetails struct {
-	index       uint64
-	chunkHandle uint64
-	addresses   []string
+type ChunkInfo struct {
+	Index     uint64
+	Handle    uint64
+	Addresses []string
 }
 
 type MetadataStore struct {
@@ -90,23 +76,30 @@ func (s *MetadataStore) GetFiles() []string {
 	return files
 }
 
-func (s *MetadataStore) GetChunks(filePath string, indexes []uint64, action proto.OperationType) ([]*chunkDetails, uint64, error) {
+func (s *MetadataStore) GetChunksForRead(filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
 	if err := validatePath(filePath); err != nil {
 		return nil, 0, err
 	}
+	return s.lookupChunks(filePath, indexes)
+}
 
-	if action == proto.OperationType_WRITE {
-		if err := s.ensureChunks(filePath, indexes); err != nil {
-			return nil, 0, err
-		}
+func (s *MetadataStore) GetChunksForWrite(filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
+	if err := validatePath(filePath); err != nil {
+		return nil, 0, err
 	}
+	if err := s.ensureChunks(filePath, indexes); err != nil {
+		return nil, 0, err
+	}
+	return s.lookupChunks(filePath, indexes)
+}
 
+func (s *MetadataStore) lookupChunks(filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
 	s.rw.RLock()
 	defer s.rw.RUnlock()
 
 	chunks, exists := s.fileChunks[filePath]
 	if !exists {
-		return nil, 0, FileNotFound
+		return nil, 0, ErrFileNotFound
 	}
 	count := uint64(len(chunks))
 	if len(indexes) == 0 {
@@ -114,7 +107,7 @@ func (s *MetadataStore) GetChunks(filePath string, indexes []uint64, action prot
 	}
 	for _, idx := range indexes {
 		if idx >= count {
-			return nil, count, ChunkIDNotFound
+			return nil, count, ErrChunkNotFound
 		}
 	}
 	return s.detailsLocked(chunks, indexes), count, nil
@@ -135,7 +128,7 @@ func (s *MetadataStore) ensureChunks(filePath string, indexes []uint64) error {
 	chunks, exists := s.fileChunks[filePath]
 	if !exists {
 		s.rw.Unlock()
-		return FileNotFound
+		return ErrFileNotFound
 	}
 	created := make([]uint64, 0)
 	for uint64(len(chunks)) <= maxIdx {
@@ -155,8 +148,8 @@ func (s *MetadataStore) ensureChunks(filePath string, indexes []uint64) error {
 	return nil
 }
 
-func (s *MetadataStore) detailsLocked(chunks []uint64, indexes []uint64) []*chunkDetails {
-	out := make([]*chunkDetails, 0, len(indexes))
+func (s *MetadataStore) detailsLocked(chunks []uint64, indexes []uint64) []ChunkInfo {
+	out := make([]ChunkInfo, 0, len(indexes))
 	for _, idx := range indexes {
 		handle := chunks[idx]
 		addresses := make([]string, 0, len(s.chunkServers[handle]))
@@ -164,10 +157,10 @@ func (s *MetadataStore) detailsLocked(chunks []uint64, indexes []uint64) []*chun
 			addresses = append(addresses, addr)
 		}
 		sort.Strings(addresses)
-		out = append(out, &chunkDetails{
-			index:       idx,
-			chunkHandle: handle,
-			addresses:   addresses,
+		out = append(out, ChunkInfo{
+			Index:     idx,
+			Handle:    handle,
+			Addresses: addresses,
 		})
 	}
 	return out
