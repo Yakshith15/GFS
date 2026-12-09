@@ -49,9 +49,14 @@ func (f *fakeChunkServers) callCount() int {
 func newTestStore(t *testing.T, servers ...string) (*MetadataStore, *fakeChunkServers) {
 	t.Helper()
 	fake := newFakeChunkServers()
-	s := NewMetadataStore(DefaultConfig(), fake)
+	s, err := NewMetadataStore(DefaultConfig(), fake)
+	if err != nil {
+		t.Fatalf("NewMetadataStore: %v", err)
+	}
 	for _, addr := range servers {
-		s.Heartbeat(addr, nil)
+		if err := s.Heartbeat(addr, nil); err != nil {
+			t.Fatalf("Heartbeat(%q): %v", addr, err)
+		}
 	}
 	return s, fake
 }
@@ -425,15 +430,63 @@ func TestConcurrentWritesSameIndex(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 10 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.GetChunksForWrite("/a", []uint64{0})
-		}()
+		})
 	}
 	wg.Wait()
 
 	if _, count, _ := s.GetChunksForRead("/a", nil); count != 1 {
 		t.Fatalf("count = %d, want 1", count)
+	}
+}
+
+func TestHeartbeatRevivesDeadServer(t *testing.T) {
+	s, _ := newTestStore(t, "cs1")
+	s.servers["cs1"].lastSeen = time.Now().Add(-time.Hour)
+	s.MarkDeadServers(time.Now())
+	if s.servers["cs1"].alive {
+		t.Fatal("setup: cs1 should be dead")
+	}
+
+	s.Heartbeat("cs1", nil)
+
+	if !s.servers["cs1"].alive {
+		t.Fatal("heartbeat did not revive dead server")
+	}
+}
+
+func TestReadSkipsDeadServers(t *testing.T) {
+	s, _ := newTestStore(t, "cs1", "cs2", "cs3")
+	mustCreateFile(t, s, "/a")
+	if _, _, err := s.GetChunksForWrite("/a", []uint64{0}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	s.servers["cs2"].lastSeen = time.Now().Add(-time.Hour)
+	s.MarkDeadServers(time.Now())
+
+	infos, _, err := s.GetChunksForRead("/a", []uint64{0})
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if want := []string{"cs1", "cs3"}; !slices.Equal(infos[0].Addresses, want) {
+		t.Fatalf("addresses = %v, want %v (dead cs2 left out)", infos[0].Addresses, want)
+	}
+
+	s.Heartbeat("cs2", nil)
+	infos, _, _ = s.GetChunksForRead("/a", []uint64{0})
+	if want := []string{"cs1", "cs2", "cs3"}; !slices.Equal(infos[0].Addresses, want) {
+		t.Fatalf("after revive addresses = %v, want %v", infos[0].Addresses, want)
+	}
+}
+
+func TestHeartbeatRejectsEmptyAddress(t *testing.T) {
+	s, _ := newTestStore(t)
+
+	if err := s.Heartbeat("", []uint64{7}); !errors.Is(err, ErrInvalidAddress) {
+		t.Fatalf("Heartbeat(\"\") = %v, want ErrInvalidAddress", err)
+	}
+	if len(s.servers) != 0 || len(s.chunkServers) != 0 {
+		t.Fatal("empty-address heartbeat changed state")
 	}
 }

@@ -8,6 +8,14 @@ import (
 
 var ErrInvalidPath = errors.New("invalid path")
 var ErrInvalidIndex = errors.New("invalid chunk index")
+var ErrInvalidAddress = errors.New("invalid server address")
+
+func validateAddress(addr string) error {
+	if addr == "" {
+		return ErrInvalidAddress
+	}
+	return nil
+}
 
 func validatePath(filePath string) error {
 	if !strings.HasPrefix(filePath, "/") {
