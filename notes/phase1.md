@@ -209,6 +209,17 @@ Notes:
   value that must match everywhere; decide it when building the client and
   chunkserver.
 
+## Talking to chunkservers from the master
+- The store doesn't know about gRPC. It depends on a small interface,
+  `metadata.ChunkServerClient` (`CreateChunk(ctx, addr, handle) error`),
+  passed into `NewMetadataStore(cfg, client)`.
+- The real implementation is `internal/master/chunkclient`. It uses gRPC and
+  **reuses one connection per address**. `cmd/master` plugs it in; unit tests
+  plug in a fake.
+- **Timeouts:** the store sets them, **per attempt**
+  (`Config.CreateChunkTimeout`, default 5s), so one slow server can't use up
+  the whole retry loop. The implementation just respects the context.
+
 ## Creating chunks on write (`createMissingChunks`)
 - A handle goes into the file's chunk list **only after** its chunkservers
   have created it, so no one is ever handed a chunk with zero locations.

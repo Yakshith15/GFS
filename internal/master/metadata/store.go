@@ -6,10 +6,6 @@ import (
 	"sort"
 	"sync"
 	"time"
-
-	"github.com/Yakshith15/GFS/proto"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 var ErrFileExists = errors.New("file already exists")
@@ -28,8 +24,13 @@ type ChunkInfo struct {
 	Addresses []string
 }
 
+type ChunkServerClient interface {
+	CreateChunk(ctx context.Context, addr string, handle uint64) error
+}
+
 type MetadataStore struct {
 	cfg          Config
+	csClient     ChunkServerClient
 	rw           sync.RWMutex
 	nextHandle   uint64
 	fileChunks   map[string][]uint64
@@ -38,9 +39,10 @@ type MetadataStore struct {
 	servers      map[string]*serverInfo
 }
 
-func NewMetadataStore(cfg Config) *MetadataStore {
+func NewMetadataStore(cfg Config, csClient ChunkServerClient) *MetadataStore {
 	return &MetadataStore{
 		cfg:          cfg,
+		csClient:     csClient,
 		nextHandle:   1,
 		fileChunks:   make(map[string][]uint64),
 		chunkServers: make(map[uint64]map[string]struct{}),
@@ -214,21 +216,15 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 	})
 	s.rw.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
 	placed := make([]string, 0, s.cfg.ReplicationFactor)
 	for _, c := range live {
 		if len(placed) == s.cfg.ReplicationFactor {
 			break
 		}
-		conn, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		ctx, cancel := context.WithTimeout(context.Background(), s.cfg.CreateChunkTimeout)
+		err := s.csClient.CreateChunk(ctx, c.addr, chunkHandle)
+		cancel()
 		if err != nil {
-			continue
-		}
-		resp, err := proto.NewChunkServerServiceClient(conn).CreateChunk(ctx, &proto.CreateChunkRequest{ChunkHandle: chunkHandle})
-		conn.Close()
-		if err != nil || resp.GetStatus() != proto.Status_OK {
 			continue
 		}
 		placed = append(placed, c.addr)

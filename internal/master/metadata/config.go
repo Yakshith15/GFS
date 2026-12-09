@@ -7,6 +7,7 @@ type Config struct {
 	MaxChunksPerFile     uint64
 	HeartbeatInterval    time.Duration
 	MissedHeartbeatLimit int
+	CreateChunkTimeout   time.Duration
 }
 
 func DefaultConfig() Config {
@@ -15,5 +16,6 @@ func DefaultConfig() Config {
 		MaxChunksPerFile:     50,
 		HeartbeatInterval:    30 * time.Second,
 		MissedHeartbeatLimit: 3,
+		CreateChunkTimeout:   5 * time.Second,
 	}
 }
