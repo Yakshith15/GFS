@@ -14,6 +14,7 @@ type Config struct {
 	HeartbeatInterval    time.Duration
 	MissedHeartbeatLimit int
 	CreateChunkTimeout   time.Duration
+	StartupGracePeriod   time.Duration
 }
 
 func DefaultConfig() Config {
@@ -23,6 +24,7 @@ func DefaultConfig() Config {
 		HeartbeatInterval:    30 * time.Second,
 		MissedHeartbeatLimit: 3,
 		CreateChunkTimeout:   5 * time.Second,
+		StartupGracePeriod:   30 * time.Second,
 	}
 }
 
@@ -41,6 +43,9 @@ func (c Config) Validate() error {
 	}
 	if c.CreateChunkTimeout <= 0 {
 		return fmt.Errorf("%w: CreateChunkTimeout must be > 0, got %v", ErrInvalidConfig, c.CreateChunkTimeout)
+	}
+	if c.StartupGracePeriod < 0 {
+		return fmt.Errorf("%w: StartupGracePeriod must be >= 0, got %v", ErrInvalidConfig, c.StartupGracePeriod)
 	}
 	return nil
 }

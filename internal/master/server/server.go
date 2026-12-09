@@ -26,7 +26,7 @@ func (s *Server) RunDeadServerChecker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			s.store.MarkDeadServers(now)
+			s.store.MarkDeadServers(ctx, now)
 		}
 	}
 }

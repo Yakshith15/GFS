@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ var ErrFileExists = errors.New("file already exists")
 var ErrFileNotFound = errors.New("file not found")
 var ErrChunkNotFound = errors.New("chunk not found")
 var ErrNotEnoughServers = errors.New("not enough live chunkservers")
+var ErrWarmingUp = errors.New("master is starting up, not creating chunks yet")
 
 type serverInfo struct {
 	lastSeen time.Time
@@ -37,6 +39,7 @@ type MetadataStore struct {
 	chunkServers map[uint64]map[string]struct{}
 	serverChunks map[string]map[uint64]struct{}
 	servers      map[string]*serverInfo
+	startedAt    time.Time
 }
 
 func NewMetadataStore(cfg Config, csClient ChunkServerClient) (*MetadataStore, error) {
@@ -51,6 +54,7 @@ func NewMetadataStore(cfg Config, csClient ChunkServerClient) (*MetadataStore, e
 		chunkServers: make(map[uint64]map[string]struct{}),
 		serverChunks: make(map[string]map[uint64]struct{}),
 		servers:      make(map[string]*serverInfo),
+		startedAt:    time.Now(),
 	}, nil
 }
 
@@ -58,7 +62,7 @@ func (s *MetadataStore) Config() Config {
 	return s.cfg
 }
 
-func (s *MetadataStore) CreateFile(filePath string) error {
+func (s *MetadataStore) CreateFile(ctx context.Context, filePath string) error {
 	if err := validatePath(filePath); err != nil {
 		return err
 	}
@@ -74,7 +78,7 @@ func (s *MetadataStore) CreateFile(filePath string) error {
 	return nil
 }
 
-func (s *MetadataStore) GetFiles() []string {
+func (s *MetadataStore) GetFiles(ctx context.Context) []string {
 	s.rw.RLock()
 	defer s.rw.RUnlock()
 
@@ -86,7 +90,7 @@ func (s *MetadataStore) GetFiles() []string {
 	return files
 }
 
-func (s *MetadataStore) GetChunksForRead(filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
+func (s *MetadataStore) GetChunksForRead(ctx context.Context, filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
 	if err := validatePath(filePath); err != nil {
 		return nil, 0, err
 	}
@@ -97,7 +101,7 @@ func (s *MetadataStore) GetChunksForRead(filePath string, indexes []uint64) ([]C
 	return s.lookupChunks(filePath, indexes)
 }
 
-func (s *MetadataStore) GetChunksForWrite(filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
+func (s *MetadataStore) GetChunksForWrite(ctx context.Context, filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
 	if err := validatePath(filePath); err != nil {
 		return nil, 0, err
 	}
@@ -105,7 +109,7 @@ func (s *MetadataStore) GetChunksForWrite(filePath string, indexes []uint64) ([]
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := s.createMissingChunks(filePath, indexes); err != nil {
+	if err := s.createMissingChunks(ctx, filePath, indexes); err != nil {
 		return nil, 0, err
 	}
 	return s.lookupChunks(filePath, indexes)
@@ -156,7 +160,7 @@ func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []Ch
 	return out
 }
 
-func (s *MetadataStore) createMissingChunks(filePath string, indexes []uint64) error {
+func (s *MetadataStore) createMissingChunks(ctx context.Context, filePath string, indexes []uint64) error {
 	if len(indexes) == 0 {
 		return nil
 	}
@@ -174,14 +178,23 @@ func (s *MetadataStore) createMissingChunks(filePath string, indexes []uint64) e
 	if !exists {
 		return ErrFileNotFound
 	}
+	if start > maxIdx {
+		return nil
+	}
+	if time.Since(s.startedAt) < s.cfg.StartupGracePeriod {
+		return ErrWarmingUp
+	}
 
 	for idx := start; idx <= maxIdx; idx++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		s.rw.Lock()
 		handle := s.nextHandle
 		s.nextHandle++
 		s.rw.Unlock()
 
-		placed, err := s.CreateChunk(handle)
+		placed, err := s.CreateChunk(ctx, handle)
 		if err != nil {
 			return err
 		}
@@ -201,7 +214,7 @@ func (s *MetadataStore) createMissingChunks(filePath string, indexes []uint64) e
 	return nil
 }
 
-func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
+func (s *MetadataStore) CreateChunk(ctx context.Context, chunkHandle uint64) ([]string, error) {
 	s.rw.Lock()
 	type candidate struct {
 		addr  string
@@ -231,8 +244,11 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 		if len(placed) == s.cfg.ReplicationFactor {
 			break
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), s.cfg.CreateChunkTimeout)
-		err := s.csClient.CreateChunk(ctx, c.addr, chunkHandle)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, s.cfg.CreateChunkTimeout)
+		err := s.csClient.CreateChunk(attemptCtx, c.addr, chunkHandle)
 		cancel()
 		if err != nil {
 			continue
@@ -240,6 +256,9 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 		placed = append(placed, c.addr)
 	}
 	if len(placed) < s.cfg.ReplicationFactor {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, ErrNotEnoughServers
 	}
 	return placed, nil
@@ -258,7 +277,7 @@ func (s *MetadataStore) recordLocationsLocked(handle uint64, addresses []string)
 	}
 }
 
-func (s *MetadataStore) Heartbeat(addr string, handles []uint64) error {
+func (s *MetadataStore) Heartbeat(ctx context.Context, addr string, handles []uint64) error {
 	if err := validateAddress(addr); err != nil {
 		return err
 	}
@@ -276,11 +295,14 @@ func (s *MetadataStore) Heartbeat(addr string, handles []uint64) error {
 
 	for _, handle := range handles {
 		s.recordLocationsLocked(handle, []string{addr})
+		if handle >= s.nextHandle && handle != math.MaxUint64 {
+			s.nextHandle = handle + 1
+		}
 	}
 	return nil
 }
 
-func (s *MetadataStore) MarkDeadServers(now time.Time) {
+func (s *MetadataStore) MarkDeadServers(ctx context.Context, now time.Time) {
 	s.rw.Lock()
 	defer s.rw.Unlock()
 
