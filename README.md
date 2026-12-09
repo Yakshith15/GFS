@@ -40,7 +40,7 @@ Components talk to each other over gRPC.
 
 ## Requirements
 
-- Go 1.25+
+- Go 1.26+
 - `protoc` with the Go and gRPC plugins (once the gRPC APIs land)
 - Docker and Docker Compose (optional, for running a local cluster)
 

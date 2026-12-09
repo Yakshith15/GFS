@@ -1,0 +1,250 @@
+# Phase 1: design notes
+
+Brainstorm findings, written before any code. "Decided" means agreed;
+"Open" means still to settle.
+
+## Round 1: Master state
+
+### What the master keeps in memory
+| What                    | Key                 | Value                                         | Who owns / feeds it          |
+|-------------------------|---------------------|-----------------------------------------------|------------------------------|
+| Chunk handle counter    | —                   | next handle (uint64), starts at 1             | Master itself                |
+| Namespace               | file path           | **ordered** list of chunk handles (index i = i-th chunk of the file) | Master, from client requests |
+| Chunk locations         | chunk handle        | **set** of chunkserver addresses (no order)   | Chunkservers, via heartbeats |
+| Chunkserver list        | chunkserver address | last heartbeat time, alive/dead               | Chunkservers, via heartbeats |
+
+- The **chunkserver is the truth for locations**: its disk can fail or be wiped
+  without the master knowing.
+- The **master is the truth** for the namespace and the counter.
+
+### Chunk handles
+- A handle is just a chunk's ID. The master hands them out by counting
+  (1, 2, 3, …). Only one master exists, so counting is enough to stay unique.
+  No UUIDs are needed.
+- Chunkservers store each chunk on disk as a file named after its handle.
+
+### When chunks get created: lazily, on write
+- `Create("/a.txt")` makes an **empty** file entry with no chunks.
+- On a write, the client turns the offset into a chunk index and asks the
+  master for the handle of (path, chunk index). If that chunk doesn't exist,
+  the master creates it.
+- **A write past the end of the file** (for example at 5 MB into a file with
+  one chunk): the master creates every missing chunk up to that index, so the
+  list has no gaps. Cost: some chunks get allocated empty.
+
+### Who tells the chunkserver a chunk exists: the master
+- The master picks the servers, calls each one "create empty chunk N", and
+  waits for the replies before answering the client.
+- A chunkserver **rejects writes for handles it doesn't know**, so clients
+  can't invent chunks.
+- **If one server fails to create:** try another live server.
+  - Open: what if fewer servers succeed than the replica target? Either fail
+    the client's request, or go ahead with fewer replicas.
+  - Known gap, ignored in Phase 1: the create may have worked but its reply
+    got lost. That leaves an orphan chunk on that server.
+
+### Heartbeats vs. freshly created chunks
+- Race: a heartbeat sent *before* chunk N was created can arrive *after* it,
+  saying "I don't have N". The master must not drop the location because of it.
+- Proposed rule for Phase 1 (to confirm): **heartbeats only add
+  locations, never remove them.** A server leaves a chunk's location set only
+  when that server is marked dead.
+  - Trade-off: if a server silently loses a chunk, the master keeps listing it
+    until the server dies. Readers must be ready to try another replica.
+
+## Decided
+- Replica target not reached on create → **the client gets an error**.
+- **Heartbeats only add locations in Phase 1.** A server is removed from a
+  chunk's locations only when it's marked dead.
+- Deferred to Phase 5: noticing chunks a live server has lost. Ideas for the
+  race when we get there:
+  - **Grace period:** ignore "missing" for chunks created a few seconds ago.
+  - **Sequence number:** chunkservers number their heartbeats; the master
+    ignores any heartbeat older than the chunk's create.
+
+## Round 2: Chunkservers and heartbeats
+
+### Decided
+- **No separate register call.** A server's first heartbeat registers it.
+- A heartbeat carries the server's address and its list of chunk handles.
+- Heartbeat interval and the missed-heartbeat limit are **configurable**
+  (for example 30s × 3 in production, around 100ms in tests).
+
+- A dead server is **marked dead**, not deleted. The master stops placing new
+  chunks on it and removes it from every chunk's location set.
+- A **second map, server → chunk handles**, makes that removal fast with no
+  scan of every chunk.
+  - Rule: the two location maps must always change **together, under the same
+    lock**. Otherwise they drift apart.
+- **A dead server comes back:** mark it alive again, and its next heartbeat
+  re-adds its chunks ("only add"). Never wipe its data: it may hold the last
+  copy, and Phase 1 has no re-replication. Missed writes while it was away
+  get handled by version numbers (Phase 2).
+
+### Open
+- [ ] Ownership file on disk: likely unnecessary. The chunk files themselves
+      (named by handle) are the truth, and a separate index can drift from them
+      after a crash. Alternative: list the chunk directory at startup.
+- [ ] What does the master reply to a heartbeat in Phase 1? (A plain OK is
+      enough.)
+
+## Round 3: Client read and write
+
+### Read across a chunk boundary (worked example)
+Read 300 KB at offset 900 KB, with chunk size 1024 KB:
+1. Bytes 900 → 1200 KB cover **chunk index 0** (900 → 1024, 124 KB) and
+   **chunk index 1** (0 → 176 KB). Index = offset ÷ chunk size; position
+   inside the chunk = offset mod chunk size.
+2. Ask the master for (path, index 0) and (path, index 1). It returns each
+   one's handle and locations. Both can go in one request.
+3. Pick one replica per chunk, read each piece, and join them in order.
+### End of file
+- The chunkserver holding the last chunk knows its real size.
+- Reading past it gives a **short read**: return the bytes that exist plus an
+  "end of file" signal. Fail only if the read *starts* past the end.
+- **Reads never create chunks.** Asking the master for an index past the
+  file's last chunk during a read gets "no such chunk". Only writes allocate.
+
+### Location cache
+- Key: **(path, chunk index)**, not the handle. The client doesn't know the
+  handle until the master tells it. Value: handle + locations.
+- An entry goes stale when a server dies or loses the chunk.
+- The client finds out when a server is unreachable or says "don't have it".
+  It then tries another replica, or drops the entry and asks the master again.
+  (Optional: entries also expire after a timeout.)
+
+### Phase 1 write, one replica fails
+- The client reports an **error**. The replicas are now **out of sync**: one
+  has old bytes, so a read can return old or new data depending on the
+  replica. This is accepted in Phase 1. Phase 2 exists to fix it.
+
+## File structure
+
+```
+GFS/
+├── go.mod
+├── cmd/
+│   ├── master/main.go        program: flags → start master
+│   ├── chunkserver/main.go   program: flags → start chunkserver
+│   └── gfs/main.go           program: the CLI (put / get / ls)
+├── proto/                    .proto definitions + generated code
+├── internal/
+│   ├── master/               master logic
+│   ├── chunkserver/          chunkserver logic
+│   ├── client/               client library (the CLI and tests use it)
+│   └── testcluster/          master + N chunkservers in one process
+├── docker-compose.yml
+├── Dockerfile
+└── notes/
+```
+
+- The client is a **library** (`internal/client`). The **CLI** is the program
+  (`cmd/gfs`) that uses it.
+
+## RPC calls (draft)
+
+Grouped by receiver, which gives **2 gRPC services**.
+
+**Master service**
+- client → master: `Create(path)` → OK / already exists
+- client → master: list files (for `ls`)
+- client → master: get chunks **for write**: path + chunk indexes → handle +
+  locations for each; creates missing chunks
+- client → master: get chunks **for read**: same, but never creates; returns
+  "no such chunk" past the end
+- chunkserver → master: heartbeat: **own listening address** + chunk handles
+  → OK
+
+**Chunkserver service**
+- client → chunkserver: read: handle, offset, length → bytes + end-of-file flag
+- client → chunkserver: write: handle, offset, data → OK / error
+- master → chunkserver: create empty chunk: handle → OK / error
+
+Notes:
+- As built in `proto/`: one `GetChunkAddresses` call with a READ/WRITE flag
+  (READ = 0, so the default never creates chunks). The reply includes the
+  file's chunk count, so `get` knows which indexes exist.
+  `GetFileChunkMapping` was dropped as redundant.
+- **Some requested indexes missing:** return the ones that exist (in request
+  order) plus the count; no error. Missing indexes are always past the end of
+  the file in Phase 1, since files only grow, so this is the chunk-level short
+  read. **None exist** → `ErrChunkNotFound`.
+- Over gRPC, an error drops the response message, so the client gets no count
+  along with an error.
+- **Index validation (read and write):** at most **50 chunks per file**
+  (valid indexes 0–49, about 3.2 GB with 64 MB chunks). Any index ≥ 50 →
+  `ErrInvalidIndex` for the whole call. Indexes are `uint64`, so they can't be
+  negative; an underflowed huge value hits the limit. Duplicates are removed,
+  and the result is sorted ascending (file order).
+- **Empty index list = "just give me the count".** `get` sends an empty list
+  first, then asks for the indexes it now knows exist.
+- End of file on reads: **no flag.** Fewer bytes than requested means the read
+  hit the end. The client must check this.
+- The chunkserver must reject writes where offset + data length goes past the
+  chunk size. The proto can't enforce it.
+- The master doesn't need the byte offset, only path + chunk index.
+- The heartbeat must carry the server's listening address. The address the
+  master sees on the connection is the outgoing port, not the one clients can
+  dial.
+
+## Replica placement
+- It is in Phase 1: when creating a chunk, pick which live servers hold it,
+  spread out rather than always the first N.
+- **Pick the live servers holding the fewest chunks** (count from the
+  server → chunks map).
+  - Only live servers. Dead ones are never picked.
+  - N **different** servers: never two copies of one chunk on one server.
+  - Update counts after each chunk. A single write can create several chunks
+    (filling gaps), and they shouldn't all land on the same servers.
+- Fewer live servers than the replica target → **error** (decided in Round 1).
+  The master can't start chunkservers. It only learns about one from its
+  first heartbeat.
+
+## Master config
+- `metadata.Config`, passed to `NewMetadataStore(cfg)`. It's not a global, so
+  tests can run side by side with different settings.
+- Fields and defaults (`DefaultConfig()`): replication factor 3, max chunks
+  per file 50, heartbeat interval 30s, missed-heartbeat limit 3.
+- Master-only. Clients and chunkservers don't need these. Chunk size is the one
+  value that must match everywhere; decide it when building the client and
+  chunkserver.
+
+## Talking to chunkservers from the master
+- The store doesn't know about gRPC. It depends on a small interface,
+  `metadata.ChunkServerClient` (`CreateChunk(ctx, addr, handle) error`),
+  passed into `NewMetadataStore(cfg, client)`.
+- The real implementation is `internal/master/chunkclient`. It uses gRPC and
+  **reuses one connection per address**. `cmd/master` plugs it in; unit tests
+  plug in a fake.
+- **Timeouts:** the store sets them, **per attempt**
+  (`Config.CreateChunkTimeout`, default 5s), so one slow server can't use up
+  the whole retry loop. The implementation just respects the context.
+
+## Creating chunks on write (`createMissingChunks`)
+- A handle goes into the file's chunk list **only after** its chunkservers
+  have created it, so no one is ever handed a chunk with zero locations.
+- **Placement with retries:** live servers sorted by fewest chunks; try each
+  in turn until `replicationFactor` succeed. If the list runs out →
+  `ErrNotEnoughServers`, and the write fails.
+- **Partial creates aren't rolled back.** Servers that did create the chunk
+  keep it as an orphan: nothing refers to it, so no client reaches it. Phase 5
+  GC deletes it. (Eager delete can fail too; lazy GC is simpler. Paper §4.4.)
+- **Concurrent creators: check on return.** If another writer filled the
+  index while this one was creating, this one's chunk is dropped (orphan).
+- **Several new chunks, one fails:** keep the successful prefix, stop, return
+  the error. The file's chunk list never has a gap.
+
+## Paths
+- A valid path starts with `/`, and `/` is the only separator.
+- Rejected with `ErrInvalidPath`:
+  - empty segments (`/a//b.txt`)
+  - the root `/` on its own
+  - a trailing slash (`/a/`)
+  - `.` or `..` segments
+- Checked by every store method that takes a path: `CreateFile` and
+  `GetChunks`.
+
+## Process
+- Agreed after Round 1: shorten the brainstorm: two more rounds
+  (chunkservers + heartbeats, client read/write), then file structure.
+  Failure handling and the test cluster get decided while coding.

@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package proto;
+option go_package = "github.com/Yakshith15/GFS/proto";
+import "common.proto";
+
+service MasterService{
+    rpc CreateFile(CreateFileRequest) returns (CreateFileResponse);
+    rpc GetChunkAddresses(GetChunkAddressesRequest) returns (GetChunkAddressesResponse);
+    rpc HeartBeat(HeartBeatRequest) returns (HeartBeatResponse);
+    rpc GetFiles(GetFilesRequest) returns (GetFilesResponse);
+}
+
+message GetFilesRequest{
+
+}
+
+message GetFilesResponse{
+    Status status = 1;
+    repeated string file_paths = 2;
+}
+
+message HeartBeatRequest{
+    string chunk_server_address = 1;
+    repeated uint64 chunk_handles = 2;
+}
+
+message HeartBeatResponse{
+    Status status = 1;
+}
+
+message CreateFileRequest{
+    string file_path=1;
+}
+
+message CreateFileResponse {
+    Status status =1;
+}
+
+message GetChunkAddressesRequest{
+    string file_path =1;
+    OperationType type =2;
+    repeated uint64 indexes = 3;
+}
+
+message ChunkDetails {
+    uint64 index = 1;
+    uint64 chunk_handle = 2;
+    repeated string chunk_addresses = 3;
+}
+
+message GetChunkAddressesResponse {
+    Status status = 1;
+    uint64 chunk_count =2;
+    repeated ChunkDetails chunk_details = 3;
+}
