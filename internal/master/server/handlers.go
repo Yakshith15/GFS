@@ -11,14 +11,14 @@ import (
 )
 
 func (s *Server) CreateFile(ctx context.Context, req *proto.CreateFileRequest) (*proto.CreateFileResponse, error) {
-	if err := s.store.CreateFile(req.GetFilePath()); err != nil {
+	if err := s.store.CreateFile(ctx, req.GetFilePath()); err != nil {
 		return nil, toStatus(err)
 	}
 	return &proto.CreateFileResponse{}, nil
 }
 
 func (s *Server) GetFiles(ctx context.Context, req *proto.GetFilesRequest) (*proto.GetFilesResponse, error) {
-	return &proto.GetFilesResponse{FilePaths: s.store.GetFiles()}, nil
+	return &proto.GetFilesResponse{FilePaths: s.store.GetFiles(ctx)}, nil
 }
 
 func (s *Server) GetChunkAddresses(ctx context.Context, req *proto.GetChunkAddressesRequest) (*proto.GetChunkAddressesResponse, error) {
@@ -29,9 +29,9 @@ func (s *Server) GetChunkAddresses(ctx context.Context, req *proto.GetChunkAddre
 	)
 	switch req.GetType() {
 	case proto.OperationType_READ:
-		infos, count, err = s.store.GetChunksForRead(req.GetFilePath(), req.GetIndexes())
+		infos, count, err = s.store.GetChunksForRead(ctx, req.GetFilePath(), req.GetIndexes())
 	case proto.OperationType_WRITE:
-		infos, count, err = s.store.GetChunksForWrite(req.GetFilePath(), req.GetIndexes())
+		infos, count, err = s.store.GetChunksForWrite(ctx, req.GetFilePath(), req.GetIndexes())
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unknown operation type %v", req.GetType())
 	}
@@ -51,7 +51,7 @@ func (s *Server) GetChunkAddresses(ctx context.Context, req *proto.GetChunkAddre
 }
 
 func (s *Server) HeartBeat(ctx context.Context, req *proto.HeartBeatRequest) (*proto.HeartBeatResponse, error) {
-	if err := s.store.Heartbeat(req.GetChunkServerAddress(), req.GetChunkHandles()); err != nil {
+	if err := s.store.Heartbeat(ctx, req.GetChunkServerAddress(), req.GetChunkHandles()); err != nil {
 		return nil, toStatus(err)
 	}
 	return &proto.HeartBeatResponse{}, nil
@@ -70,8 +70,13 @@ func toStatus(err error) error {
 		errors.Is(err, metadata.ErrInvalidIndex),
 		errors.Is(err, metadata.ErrInvalidAddress):
 		code = codes.InvalidArgument
-	case errors.Is(err, metadata.ErrNotEnoughServers):
+	case errors.Is(err, metadata.ErrNotEnoughServers),
+		errors.Is(err, metadata.ErrWarmingUp):
 		code = codes.Unavailable
+	case errors.Is(err, context.Canceled):
+		code = codes.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		code = codes.DeadlineExceeded
 	}
 	return status.Error(code, err.Error())
 }

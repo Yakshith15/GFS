@@ -24,6 +24,7 @@ func main() {
 	flag.DurationVar(&cfg.HeartbeatInterval, "heartbeat-interval", cfg.HeartbeatInterval, "expected time between chunkserver heartbeats")
 	flag.IntVar(&cfg.MissedHeartbeatLimit, "missed-heartbeats", cfg.MissedHeartbeatLimit, "missed heartbeats before a chunkserver is marked dead")
 	flag.DurationVar(&cfg.CreateChunkTimeout, "create-timeout", cfg.CreateChunkTimeout, "timeout for each create-chunk call to a chunkserver")
+	flag.DurationVar(&cfg.StartupGracePeriod, "startup-grace", cfg.StartupGracePeriod, "time after startup before new chunks are created, so chunkservers can report existing handles")
 	flag.Parse()
 
 	chunkClient := chunkclient.New()

@@ -24,7 +24,9 @@ func (okChunkServers) CreateChunk(ctx context.Context, addr string, handle uint6
 
 func newTestClient(t *testing.T) proto.MasterServiceClient {
 	t.Helper()
-	store, err := metadata.NewMetadataStore(metadata.DefaultConfig(), okChunkServers{})
+	cfg := metadata.DefaultConfig()
+	cfg.StartupGracePeriod = 0
+	store, err := metadata.NewMetadataStore(cfg, okChunkServers{})
 	if err != nil {
 		t.Fatalf("NewMetadataStore: %v", err)
 	}
@@ -170,4 +172,10 @@ func TestHeartBeatEmptyAddress(t *testing.T) {
 
 func TestToStatusUnknownErrorIsInternal(t *testing.T) {
 	wantCode(t, toStatus(errors.New("boom")), codes.Internal)
+}
+
+func TestToStatusContextAndWarmup(t *testing.T) {
+	wantCode(t, toStatus(context.Canceled), codes.Canceled)
+	wantCode(t, toStatus(context.DeadlineExceeded), codes.DeadlineExceeded)
+	wantCode(t, toStatus(metadata.ErrWarmingUp), codes.Unavailable)
 }

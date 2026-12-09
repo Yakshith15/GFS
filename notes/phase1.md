@@ -224,6 +224,32 @@ Notes:
 - **Orphan handles** (on disk but in no file) are recorded like any other.
   Cleaning them up is **Phase 5 GC**.
 
+## Request context
+- Every public store method takes the request's `ctx` first.
+- `createMissingChunks` stops before each new chunk if `ctx` is done.
+  `CreateChunk` derives each attempt's timeout from it, so a client giving up
+  or timing out stops the master's work too. Chunks already created are kept
+  (prefix rule).
+- Context errors map to gRPC `Canceled` / `DeadlineExceeded`. A graceful
+  shutdown no longer waits minutes for abandoned writes.
+
+## Handle counter across master restarts
+- The master keeps nothing on disk in Phase 1, so `nextHandle` restarts at 1.
+- **Learned from heartbeats:** any reported handle ≥ `nextHandle` raises it
+  past that handle.
+- **Startup grace** (`StartupGracePeriod`, default 30s, flag `-startup-grace`,
+  0 disables): for that long after startup, a write lookup that would create a
+  **new** chunk gets `ErrWarmingUp` (gRPC `Unavailable`; the client retries).
+  This gives chunkservers time to report existing handles. Writes to existing
+  chunks, reads and `CreateFile` still work.
+- Phase 4's operation log replaces this.
+
+## Known issues (deferred)
+- **Placement skew under concurrent creates:** `CreateChunk` picks the
+  least-loaded servers under the lock, but locations are recorded only after
+  the network calls. Simultaneous creates see the same counts and pick the
+  same servers. Deferred to **Phase 5 rebalancing** (GC doesn't fix it).
+
 ## Errors over gRPC
 - **No `Status` field in any reply.** Errors travel as gRPC status codes only.
   A reply is either a message or an error, never both.

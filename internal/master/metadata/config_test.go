@@ -24,6 +24,7 @@ func TestConfigValidateRejects(t *testing.T) {
 		{name: "missed limit 0", mutate: func(c *Config) { c.MissedHeartbeatLimit = 0 }},
 		{name: "create timeout 0", mutate: func(c *Config) { c.CreateChunkTimeout = 0 }},
 		{name: "create timeout negative", mutate: func(c *Config) { c.CreateChunkTimeout = -1 }},
+		{name: "startup grace negative", mutate: func(c *Config) { c.StartupGracePeriod = -1 }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -46,5 +47,13 @@ func TestNewMetadataStoreRejectsBadConfig(t *testing.T) {
 	}
 	if s != nil {
 		t.Fatal("got a store for an invalid config")
+	}
+}
+
+func TestConfigZeroStartupGraceIsValid(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.StartupGracePeriod = 0
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil", err)
 	}
 }
