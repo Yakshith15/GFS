@@ -67,7 +67,6 @@ func (x *CreateChunkRequest) GetChunkHandle() uint64 {
 
 type CreateChunkResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -100,13 +99,6 @@ func (x *CreateChunkResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CreateChunkResponse.ProtoReflect.Descriptor instead.
 func (*CreateChunkResponse) Descriptor() ([]byte, []int) {
 	return file_chunkserver_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *CreateChunkResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
 }
 
 type WriteChunkRequest struct {
@@ -171,7 +163,6 @@ func (x *WriteChunkRequest) GetData() []byte {
 
 type WriteChunkResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -204,13 +195,6 @@ func (x *WriteChunkResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use WriteChunkResponse.ProtoReflect.Descriptor instead.
 func (*WriteChunkResponse) Descriptor() ([]byte, []int) {
 	return file_chunkserver_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *WriteChunkResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
 }
 
 type ReadChunkRequest struct {
@@ -275,8 +259,7 @@ func (x *ReadChunkRequest) GetLength() uint64 {
 
 type ReadChunkResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
-	Data          []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -311,13 +294,6 @@ func (*ReadChunkResponse) Descriptor() ([]byte, []int) {
 	return file_chunkserver_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *ReadChunkResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
-}
-
 func (x *ReadChunkResponse) GetData() []byte {
 	if x != nil {
 		return x.Data
@@ -329,24 +305,21 @@ var File_chunkserver_proto protoreflect.FileDescriptor
 
 const file_chunkserver_proto_rawDesc = "" +
 	"\n" +
-	"\x11chunkserver.proto\x12\x05proto\x1a\fcommon.proto\"7\n" +
+	"\x11chunkserver.proto\x12\x05proto\"7\n" +
 	"\x12CreateChunkRequest\x12!\n" +
-	"\fchunk_handle\x18\x01 \x01(\x04R\vchunkHandle\"<\n" +
-	"\x13CreateChunkResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\"b\n" +
+	"\fchunk_handle\x18\x01 \x01(\x04R\vchunkHandle\"\x15\n" +
+	"\x13CreateChunkResponse\"b\n" +
 	"\x11WriteChunkRequest\x12!\n" +
 	"\fchunk_handle\x18\x01 \x01(\x04R\vchunkHandle\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\";\n" +
-	"\x12WriteChunkResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\"e\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\x14\n" +
+	"\x12WriteChunkResponse\"e\n" +
 	"\x10ReadChunkRequest\x12!\n" +
 	"\fchunk_handle\x18\x01 \x01(\x04R\vchunkHandle\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x16\n" +
-	"\x06length\x18\x03 \x01(\x04R\x06length\"N\n" +
-	"\x11ReadChunkResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data2\xdd\x01\n" +
+	"\x06length\x18\x03 \x01(\x04R\x06length\"'\n" +
+	"\x11ReadChunkResponse\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data2\xdd\x01\n" +
 	"\x12ChunkServerService\x12D\n" +
 	"\vCreateChunk\x12\x19.proto.CreateChunkRequest\x1a\x1a.proto.CreateChunkResponse\x12A\n" +
 	"\n" +
@@ -373,23 +346,19 @@ var file_chunkserver_proto_goTypes = []any{
 	(*WriteChunkResponse)(nil),  // 3: proto.WriteChunkResponse
 	(*ReadChunkRequest)(nil),    // 4: proto.ReadChunkRequest
 	(*ReadChunkResponse)(nil),   // 5: proto.ReadChunkResponse
-	(Status)(0),                 // 6: proto.Status
 }
 var file_chunkserver_proto_depIdxs = []int32{
-	6, // 0: proto.CreateChunkResponse.status:type_name -> proto.Status
-	6, // 1: proto.WriteChunkResponse.status:type_name -> proto.Status
-	6, // 2: proto.ReadChunkResponse.status:type_name -> proto.Status
-	0, // 3: proto.ChunkServerService.CreateChunk:input_type -> proto.CreateChunkRequest
-	2, // 4: proto.ChunkServerService.WriteChunk:input_type -> proto.WriteChunkRequest
-	4, // 5: proto.ChunkServerService.ReadChunk:input_type -> proto.ReadChunkRequest
-	1, // 6: proto.ChunkServerService.CreateChunk:output_type -> proto.CreateChunkResponse
-	3, // 7: proto.ChunkServerService.WriteChunk:output_type -> proto.WriteChunkResponse
-	5, // 8: proto.ChunkServerService.ReadChunk:output_type -> proto.ReadChunkResponse
-	6, // [6:9] is the sub-list for method output_type
-	3, // [3:6] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	0, // 0: proto.ChunkServerService.CreateChunk:input_type -> proto.CreateChunkRequest
+	2, // 1: proto.ChunkServerService.WriteChunk:input_type -> proto.WriteChunkRequest
+	4, // 2: proto.ChunkServerService.ReadChunk:input_type -> proto.ReadChunkRequest
+	1, // 3: proto.ChunkServerService.CreateChunk:output_type -> proto.CreateChunkResponse
+	3, // 4: proto.ChunkServerService.WriteChunk:output_type -> proto.WriteChunkResponse
+	5, // 5: proto.ChunkServerService.ReadChunk:output_type -> proto.ReadChunkResponse
+	3, // [3:6] is the sub-list for method output_type
+	0, // [0:3] is the sub-list for method input_type
+	0, // [0:0] is the sub-list for extension type_name
+	0, // [0:0] is the sub-list for extension extendee
+	0, // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_chunkserver_proto_init() }
@@ -397,7 +366,6 @@ func file_chunkserver_proto_init() {
 	if File_chunkserver_proto != nil {
 		return
 	}
-	file_common_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -3,11 +3,6 @@ syntax = "proto3";
 package proto;
 option go_package = "github.com/Yakshith15/GFS/proto";
 
-enum Status{
-    OK = 0;
-    ERROR = 1;
-}
-
 enum OperationType{
     READ = 0;
     WRITE = 1;

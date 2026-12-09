@@ -205,9 +205,46 @@ Notes:
   tests can run side by side with different settings.
 - Fields and defaults (`DefaultConfig()`): replication factor 3, max chunks
   per file 50, heartbeat interval 30s, missed-heartbeat limit 3.
+- **Validated** by `Config.Validate()`, which `NewMetadataStore` calls, so a
+  bad config can never build a store (`ErrInvalidConfig`):
+  - replication factor ≥ 1
+  - max chunks per file ≥ 1
+  - missed-heartbeat limit ≥ 1
+  - heartbeat interval and create timeout > 0
+- `Heartbeat` rejects an empty server address (`ErrInvalidAddress`).
 - Master-only. Clients and chunkservers don't need these. Chunk size is the one
   value that must match everywhere; decide it when building the client and
   chunkserver.
+
+## Heartbeats and dead servers (as built)
+- Any heartbeat, from a new or known server, sets it **alive** and updates
+  `lastSeen`. A dead server comes back on its next heartbeat.
+- Dead servers stay in the location maps, but **reads leave them out** of
+  `Addresses`. They reappear as soon as the server is alive again.
+- **Orphan handles** (on disk but in no file) are recorded like any other.
+  Cleaning them up is **Phase 5 GC**.
+
+## Errors over gRPC
+- **No `Status` field in any reply.** Errors travel as gRPC status codes only.
+  A reply is either a message or an error, never both.
+- Store error → gRPC code (`server.toStatus`):
+  | Store error | Code |
+  |---|---|
+  | `ErrFileExists` | `AlreadyExists` |
+  | `ErrFileNotFound` | `NotFound` |
+  | `ErrChunkNotFound` | `OutOfRange` (read past end) |
+  | `ErrInvalidPath`, `ErrInvalidIndex`, `ErrInvalidAddress` | `InvalidArgument` |
+  | `ErrNotEnoughServers` | `Unavailable` (worth retrying later) |
+  | anything else | `Internal` |
+- An unknown `OperationType` → `InvalidArgument`.
+
+## Running the master
+- `cmd/master` flags: `-addr` (default `:7000`), `-replication`, `-max-chunks`,
+  `-heartbeat-interval`, `-missed-heartbeats`, `-create-timeout`. Defaults
+  come from `DefaultConfig()`.
+- A bad config exits with an error at startup.
+- Ctrl-C or SIGTERM stops the gRPC server gracefully, stops the dead-server
+  checker, and closes the chunkserver connections.
 
 ## Talking to chunkservers from the master
 - The store doesn't know about gRPC. It depends on a small interface,

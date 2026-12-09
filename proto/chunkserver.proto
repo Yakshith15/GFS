@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package proto;
 option go_package = "github.com/Yakshith15/GFS/proto";
-import "common.proto";
 
 service ChunkServerService{
     rpc CreateChunk(CreateChunkRequest) returns (CreateChunkResponse);
@@ -15,27 +14,23 @@ message CreateChunkRequest{
 }
 
 message CreateChunkResponse{
-    Status status =1;
 }
 
 message WriteChunkRequest{
     uint64 chunk_handle = 1;
-    uint64 offset =2;
+    uint64 offset = 2;
     bytes data = 3;
 }
 
 message WriteChunkResponse{
-    Status status =1;
 }
 
 message ReadChunkRequest{
     uint64 chunk_handle = 1;
-    uint64 offset =2;
+    uint64 offset = 2;
     uint64 length = 3;
 }
 
 message ReadChunkResponse{
-    Status status=1;
-    bytes data = 2;
+    bytes data = 1;
 }
-

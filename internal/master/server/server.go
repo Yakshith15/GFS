@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"github.com/Yakshith15/GFS/internal/master/metadata"
+	"github.com/Yakshith15/GFS/proto"
 )
 
 type Server struct {
+	proto.UnimplementedMasterServiceServer
 	store *metadata.MetadataStore
 }
 

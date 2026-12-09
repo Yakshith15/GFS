@@ -39,7 +39,10 @@ type MetadataStore struct {
 	servers      map[string]*serverInfo
 }
 
-func NewMetadataStore(cfg Config, csClient ChunkServerClient) *MetadataStore {
+func NewMetadataStore(cfg Config, csClient ChunkServerClient) (*MetadataStore, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	return &MetadataStore{
 		cfg:          cfg,
 		csClient:     csClient,
@@ -48,7 +51,7 @@ func NewMetadataStore(cfg Config, csClient ChunkServerClient) *MetadataStore {
 		chunkServers: make(map[uint64]map[string]struct{}),
 		serverChunks: make(map[string]map[uint64]struct{}),
 		servers:      make(map[string]*serverInfo),
-	}
+	}, nil
 }
 
 func (s *MetadataStore) Config() Config {
@@ -138,6 +141,9 @@ func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []Ch
 		handle := chunks[idx]
 		addresses := make([]string, 0, len(s.chunkServers[handle]))
 		for addr := range s.chunkServers[handle] {
+			if info, ok := s.servers[addr]; !ok || !info.alive {
+				continue
+			}
 			addresses = append(addresses, addr)
 		}
 		sort.Strings(addresses)
@@ -252,13 +258,18 @@ func (s *MetadataStore) recordLocationsLocked(handle uint64, addresses []string)
 	}
 }
 
-func (s *MetadataStore) Heartbeat(addr string, handles []uint64) {
+func (s *MetadataStore) Heartbeat(addr string, handles []uint64) error {
+	if err := validateAddress(addr); err != nil {
+		return err
+	}
+
 	s.rw.Lock()
 	defer s.rw.Unlock()
 
 	now := time.Now()
 	if info, exists := s.servers[addr]; exists {
 		info.lastSeen = now
+		info.alive = true
 	} else {
 		s.servers[addr] = &serverInfo{lastSeen: now, alive: true}
 	}
@@ -266,6 +277,7 @@ func (s *MetadataStore) Heartbeat(addr string, handles []uint64) {
 	for _, handle := range handles {
 		s.recordLocationsLocked(handle, []string{addr})
 	}
+	return nil
 }
 
 func (s *MetadataStore) MarkDeadServers(now time.Time) {
