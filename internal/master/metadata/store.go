@@ -247,3 +247,31 @@ func (s *MetadataStore) recordLocationsLocked(handle uint64, addresses []string)
 		s.serverChunks[addr][handle] = struct{}{}
 	}
 }
+
+func (s *MetadataStore) Heartbeat(addr string, handles []uint64) {
+	s.rw.Lock()
+	defer s.rw.Unlock()
+
+	now := time.Now()
+	if info, exists := s.servers[addr]; exists {
+		info.lastSeen = now
+	} else {
+		s.servers[addr] = &serverInfo{lastSeen: now, alive: true}
+	}
+
+	for _, handle := range handles {
+		s.recordLocationsLocked(handle, []string{addr})
+	}
+}
+
+func (s *MetadataStore) MarkDeadServers(now time.Time) {
+	s.rw.Lock()
+	defer s.rw.Unlock()
+
+	limit := s.cfg.HeartbeatInterval * time.Duration(s.cfg.MissedHeartbeatLimit)
+	for _, info := range s.servers {
+		if now.Sub(info.lastSeen) > limit {
+			info.alive = false
+		}
+	}
+}
