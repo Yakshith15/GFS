@@ -51,6 +51,10 @@ func NewMetadataStore(cfg Config, csClient ChunkServerClient) *MetadataStore {
 	}
 }
 
+func (s *MetadataStore) Config() Config {
+	return s.cfg
+}
+
 func (s *MetadataStore) CreateFile(filePath string) error {
 	if err := validatePath(filePath); err != nil {
 		return err

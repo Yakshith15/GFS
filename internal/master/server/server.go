@@ -8,16 +8,15 @@ import (
 )
 
 type Server struct {
-	cfg   metadata.Config
 	store *metadata.MetadataStore
 }
 
-func New(cfg metadata.Config, store *metadata.MetadataStore) *Server {
-	return &Server{cfg: cfg, store: store}
+func New(store *metadata.MetadataStore) *Server {
+	return &Server{store: store}
 }
 
 func (s *Server) RunDeadServerChecker(ctx context.Context) {
-	ticker := time.NewTicker(s.cfg.HeartbeatInterval)
+	ticker := time.NewTicker(s.store.Config().HeartbeatInterval)
 	defer ticker.Stop()
 
 	for {
