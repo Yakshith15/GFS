@@ -12,8 +12,6 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-const replicationFactor = 3
-
 var ErrFileExists = errors.New("file already exists")
 var ErrFileNotFound = errors.New("file not found")
 var ErrChunkNotFound = errors.New("chunk not found")
@@ -31,6 +29,7 @@ type ChunkInfo struct {
 }
 
 type MetadataStore struct {
+	cfg          Config
 	rw           sync.RWMutex
 	nextHandle   uint64
 	fileChunks   map[string][]uint64
@@ -39,8 +38,9 @@ type MetadataStore struct {
 	servers      map[string]*serverInfo
 }
 
-func NewMetadataStore() *MetadataStore {
+func NewMetadataStore(cfg Config) *MetadataStore {
 	return &MetadataStore{
+		cfg:          cfg,
 		nextHandle:   1,
 		fileChunks:   make(map[string][]uint64),
 		chunkServers: make(map[uint64]map[string]struct{}),
@@ -81,7 +81,7 @@ func (s *MetadataStore) GetChunksForRead(filePath string, indexes []uint64) ([]C
 	if err := validatePath(filePath); err != nil {
 		return nil, 0, err
 	}
-	indexes, err := normalizeIndexes(indexes)
+	indexes, err := normalizeIndexes(indexes, s.cfg.MaxChunksPerFile)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -92,7 +92,7 @@ func (s *MetadataStore) GetChunksForWrite(filePath string, indexes []uint64) ([]
 	if err := validatePath(filePath); err != nil {
 		return nil, 0, err
 	}
-	indexes, err := normalizeIndexes(indexes)
+	indexes, err := normalizeIndexes(indexes, s.cfg.MaxChunksPerFile)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -124,6 +124,24 @@ func (s *MetadataStore) lookupChunks(filePath string, indexes []uint64) ([]Chunk
 		return nil, count, ErrChunkNotFound
 	}
 	return s.chunkInfosLocked(chunks, valid), count, nil
+}
+
+func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []ChunkInfo {
+	out := make([]ChunkInfo, 0, len(indexes))
+	for _, idx := range indexes {
+		handle := chunks[idx]
+		addresses := make([]string, 0, len(s.chunkServers[handle]))
+		for addr := range s.chunkServers[handle] {
+			addresses = append(addresses, addr)
+		}
+		sort.Strings(addresses)
+		out = append(out, ChunkInfo{
+			Index:     idx,
+			Handle:    handle,
+			Addresses: addresses,
+		})
+	}
+	return out
 }
 
 func (s *MetadataStore) createMissingChunks(filePath string, indexes []uint64) error {
@@ -171,37 +189,6 @@ func (s *MetadataStore) createMissingChunks(filePath string, indexes []uint64) e
 	return nil
 }
 
-func (s *MetadataStore) recordLocationsLocked(handle uint64, addresses []string) {
-	if s.chunkServers[handle] == nil {
-		s.chunkServers[handle] = make(map[string]struct{})
-	}
-	for _, addr := range addresses {
-		s.chunkServers[handle][addr] = struct{}{}
-		if s.serverChunks[addr] == nil {
-			s.serverChunks[addr] = make(map[uint64]struct{})
-		}
-		s.serverChunks[addr][handle] = struct{}{}
-	}
-}
-
-func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []ChunkInfo {
-	out := make([]ChunkInfo, 0, len(indexes))
-	for _, idx := range indexes {
-		handle := chunks[idx]
-		addresses := make([]string, 0, len(s.chunkServers[handle]))
-		for addr := range s.chunkServers[handle] {
-			addresses = append(addresses, addr)
-		}
-		sort.Strings(addresses)
-		out = append(out, ChunkInfo{
-			Index:     idx,
-			Handle:    handle,
-			Addresses: addresses,
-		})
-	}
-	return out
-}
-
 func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 	s.rw.Lock()
 	type candidate struct {
@@ -215,7 +202,7 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 		}
 		live = append(live, candidate{addr: addr, count: len(s.serverChunks[addr])})
 	}
-	if len(live) < replicationFactor {
+	if len(live) < s.cfg.ReplicationFactor {
 		s.rw.Unlock()
 		return nil, ErrNotEnoughServers
 	}
@@ -230,9 +217,9 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	placed := make([]string, 0, replicationFactor)
+	placed := make([]string, 0, s.cfg.ReplicationFactor)
 	for _, c := range live {
-		if len(placed) == replicationFactor {
+		if len(placed) == s.cfg.ReplicationFactor {
 			break
 		}
 		conn, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -246,8 +233,21 @@ func (s *MetadataStore) CreateChunk(chunkHandle uint64) ([]string, error) {
 		}
 		placed = append(placed, c.addr)
 	}
-	if len(placed) < replicationFactor {
+	if len(placed) < s.cfg.ReplicationFactor {
 		return nil, ErrNotEnoughServers
 	}
 	return placed, nil
+}
+
+func (s *MetadataStore) recordLocationsLocked(handle uint64, addresses []string) {
+	if s.chunkServers[handle] == nil {
+		s.chunkServers[handle] = make(map[string]struct{})
+	}
+	for _, addr := range addresses {
+		s.chunkServers[handle][addr] = struct{}{}
+		if s.serverChunks[addr] == nil {
+			s.serverChunks[addr] = make(map[uint64]struct{})
+		}
+		s.serverChunks[addr][handle] = struct{}{}
+	}
 }

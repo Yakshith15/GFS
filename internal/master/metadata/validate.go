@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-const maxChunksPerFile = 50
-
 var ErrInvalidPath = errors.New("invalid path")
 var ErrInvalidIndex = errors.New("invalid chunk index")
 
@@ -23,11 +21,11 @@ func validatePath(filePath string) error {
 	return nil
 }
 
-func normalizeIndexes(indexes []uint64) ([]uint64, error) {
+func normalizeIndexes(indexes []uint64, maxChunks uint64) ([]uint64, error) {
 	seen := make(map[uint64]struct{}, len(indexes))
 	out := make([]uint64, 0, len(indexes))
 	for _, idx := range indexes {
-		if idx >= maxChunksPerFile {
+		if idx >= maxChunks {
 			return nil, ErrInvalidIndex
 		}
 		if _, dup := seen[idx]; dup {

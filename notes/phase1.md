@@ -200,6 +200,15 @@ Notes:
   The master can't start chunkservers. It only learns about one from its
   first heartbeat.
 
+## Master config
+- `metadata.Config`, passed to `NewMetadataStore(cfg)`. It's not a global, so
+  tests can run side by side with different settings.
+- Fields and defaults (`DefaultConfig()`): replication factor 3, max chunks
+  per file 50, heartbeat interval 30s, missed-heartbeat limit 3.
+- Master-only. Clients and chunkservers don't need these. Chunk size is the one
+  value that must match everywhere; decide it when building the client and
+  chunkserver.
+
 ## Creating chunks on write (`createMissingChunks`)
 - A handle goes into the file's chunk list **only after** its chunkservers
   have created it, so no one is ever handed a chunk with zero locations.
