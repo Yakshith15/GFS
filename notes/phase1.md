@@ -165,6 +165,17 @@ Notes:
   (READ = 0, so the default never creates chunks). The reply includes the
   file's chunk count, so `get` knows which indexes exist.
   `GetFileChunkMapping` was dropped as redundant.
+- **Some requested indexes missing:** return the ones that exist (in request
+  order) plus the count; no error. Missing indexes are always past the end of
+  the file in Phase 1, since files only grow, so this is the chunk-level short
+  read. **None exist** → `ErrChunkNotFound`.
+- Over gRPC, an error drops the response message, so the client gets no count
+  along with an error.
+- **Index validation (read and write):** at most **50 chunks per file**
+  (valid indexes 0–49, about 3.2 GB with 64 MB chunks). Any index ≥ 50 →
+  `ErrInvalidIndex` for the whole call. Indexes are `uint64`, so they can't be
+  negative; an underflowed huge value hits the limit. Duplicates are removed,
+  and the result is sorted ascending (file order).
 - **Empty index list = "just give me the count".** `get` sends an empty list
   first, then asks for the indexes it now knows exist.
 - End of file on reads: **no flag.** Fewer bytes than requested means the read

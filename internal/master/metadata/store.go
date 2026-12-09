@@ -13,10 +13,29 @@ import (
 )
 
 const replicationFactor = 3
+const maxChunksPerFile = 50
 
 var ErrFileExists = errors.New("file already exists")
 var ErrFileNotFound = errors.New("file not found")
 var ErrChunkNotFound = errors.New("chunk not found")
+var ErrInvalidIndex = errors.New("invalid chunk index")
+
+func normalizeIndexes(indexes []uint64) ([]uint64, error) {
+	seen := make(map[uint64]struct{}, len(indexes))
+	out := make([]uint64, 0, len(indexes))
+	for _, idx := range indexes {
+		if idx >= maxChunksPerFile {
+			return nil, ErrInvalidIndex
+		}
+		if _, dup := seen[idx]; dup {
+			continue
+		}
+		seen[idx] = struct{}{}
+		out = append(out, idx)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
 
 type serverInfo struct {
 	lastSeen time.Time
@@ -80,11 +99,19 @@ func (s *MetadataStore) GetChunksForRead(filePath string, indexes []uint64) ([]C
 	if err := validatePath(filePath); err != nil {
 		return nil, 0, err
 	}
+	indexes, err := normalizeIndexes(indexes)
+	if err != nil {
+		return nil, 0, err
+	}
 	return s.lookupChunks(filePath, indexes)
 }
 
 func (s *MetadataStore) GetChunksForWrite(filePath string, indexes []uint64) ([]ChunkInfo, uint64, error) {
 	if err := validatePath(filePath); err != nil {
+		return nil, 0, err
+	}
+	indexes, err := normalizeIndexes(indexes)
+	if err != nil {
 		return nil, 0, err
 	}
 	if err := s.ensureChunks(filePath, indexes); err != nil {
@@ -105,12 +132,16 @@ func (s *MetadataStore) lookupChunks(filePath string, indexes []uint64) ([]Chunk
 	if len(indexes) == 0 {
 		return nil, count, nil
 	}
+	valid := make([]uint64, 0, len(indexes))
 	for _, idx := range indexes {
-		if idx >= count {
-			return nil, count, ErrChunkNotFound
+		if idx < count {
+			valid = append(valid, idx)
 		}
 	}
-	return s.detailsLocked(chunks, indexes), count, nil
+	if len(valid) == 0 {
+		return nil, count, ErrChunkNotFound
+	}
+	return s.chunkInfosLocked(chunks, valid), count, nil
 }
 
 func (s *MetadataStore) ensureChunks(filePath string, indexes []uint64) error {
@@ -148,7 +179,7 @@ func (s *MetadataStore) ensureChunks(filePath string, indexes []uint64) error {
 	return nil
 }
 
-func (s *MetadataStore) detailsLocked(chunks []uint64, indexes []uint64) []ChunkInfo {
+func (s *MetadataStore) chunkInfosLocked(chunks []uint64, indexes []uint64) []ChunkInfo {
 	out := make([]ChunkInfo, 0, len(indexes))
 	for _, idx := range indexes {
 		handle := chunks[idx]
