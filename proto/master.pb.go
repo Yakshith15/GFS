@@ -59,8 +59,7 @@ func (*GetFilesRequest) Descriptor() ([]byte, []int) {
 
 type GetFilesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
-	FilePaths     []string               `protobuf:"bytes,2,rep,name=file_paths,json=filePaths,proto3" json:"file_paths,omitempty"`
+	FilePaths     []string               `protobuf:"bytes,1,rep,name=file_paths,json=filePaths,proto3" json:"file_paths,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -93,13 +92,6 @@ func (x *GetFilesResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetFilesResponse.ProtoReflect.Descriptor instead.
 func (*GetFilesResponse) Descriptor() ([]byte, []int) {
 	return file_master_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *GetFilesResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
 }
 
 func (x *GetFilesResponse) GetFilePaths() []string {
@@ -163,7 +155,6 @@ func (x *HeartBeatRequest) GetChunkHandles() []uint64 {
 
 type HeartBeatResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -196,13 +187,6 @@ func (x *HeartBeatResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use HeartBeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartBeatResponse) Descriptor() ([]byte, []int) {
 	return file_master_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *HeartBeatResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
 }
 
 type CreateFileRequest struct {
@@ -251,7 +235,6 @@ func (x *CreateFileRequest) GetFilePath() string {
 
 type CreateFileResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -284,13 +267,6 @@ func (x *CreateFileResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CreateFileResponse.ProtoReflect.Descriptor instead.
 func (*CreateFileResponse) Descriptor() ([]byte, []int) {
 	return file_master_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *CreateFileResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
 }
 
 type GetChunkAddressesRequest struct {
@@ -415,9 +391,8 @@ func (x *ChunkDetails) GetChunkAddresses() []string {
 
 type GetChunkAddressesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=proto.Status" json:"status,omitempty"`
-	ChunkCount    uint64                 `protobuf:"varint,2,opt,name=chunk_count,json=chunkCount,proto3" json:"chunk_count,omitempty"`
-	ChunkDetails  []*ChunkDetails        `protobuf:"bytes,3,rep,name=chunk_details,json=chunkDetails,proto3" json:"chunk_details,omitempty"`
+	ChunkCount    uint64                 `protobuf:"varint,1,opt,name=chunk_count,json=chunkCount,proto3" json:"chunk_count,omitempty"`
+	ChunkDetails  []*ChunkDetails        `protobuf:"bytes,2,rep,name=chunk_details,json=chunkDetails,proto3" json:"chunk_details,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -452,13 +427,6 @@ func (*GetChunkAddressesResponse) Descriptor() ([]byte, []int) {
 	return file_master_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *GetChunkAddressesResponse) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_OK
-}
-
 func (x *GetChunkAddressesResponse) GetChunkCount() uint64 {
 	if x != nil {
 		return x.ChunkCount
@@ -478,20 +446,17 @@ var File_master_proto protoreflect.FileDescriptor
 const file_master_proto_rawDesc = "" +
 	"\n" +
 	"\fmaster.proto\x12\x05proto\x1a\fcommon.proto\"\x11\n" +
-	"\x0fGetFilesRequest\"X\n" +
-	"\x10GetFilesResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\x12\x1d\n" +
+	"\x0fGetFilesRequest\"1\n" +
+	"\x10GetFilesResponse\x12\x1d\n" +
 	"\n" +
-	"file_paths\x18\x02 \x03(\tR\tfilePaths\"i\n" +
+	"file_paths\x18\x01 \x03(\tR\tfilePaths\"i\n" +
 	"\x10HeartBeatRequest\x120\n" +
 	"\x14chunk_server_address\x18\x01 \x01(\tR\x12chunkServerAddress\x12#\n" +
-	"\rchunk_handles\x18\x02 \x03(\x04R\fchunkHandles\":\n" +
-	"\x11HeartBeatResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\"0\n" +
+	"\rchunk_handles\x18\x02 \x03(\x04R\fchunkHandles\"\x13\n" +
+	"\x11HeartBeatResponse\"0\n" +
 	"\x11CreateFileRequest\x12\x1b\n" +
-	"\tfile_path\x18\x01 \x01(\tR\bfilePath\";\n" +
-	"\x12CreateFileResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\"{\n" +
+	"\tfile_path\x18\x01 \x01(\tR\bfilePath\"\x14\n" +
+	"\x12CreateFileResponse\"{\n" +
 	"\x18GetChunkAddressesRequest\x12\x1b\n" +
 	"\tfile_path\x18\x01 \x01(\tR\bfilePath\x12(\n" +
 	"\x04type\x18\x02 \x01(\x0e2\x14.proto.OperationTypeR\x04type\x12\x18\n" +
@@ -499,12 +464,11 @@ const file_master_proto_rawDesc = "" +
 	"\fChunkDetails\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x04R\x05index\x12!\n" +
 	"\fchunk_handle\x18\x02 \x01(\x04R\vchunkHandle\x12'\n" +
-	"\x0fchunk_addresses\x18\x03 \x03(\tR\x0echunkAddresses\"\x9d\x01\n" +
-	"\x19GetChunkAddressesResponse\x12%\n" +
-	"\x06status\x18\x01 \x01(\x0e2\r.proto.StatusR\x06status\x12\x1f\n" +
-	"\vchunk_count\x18\x02 \x01(\x04R\n" +
+	"\x0fchunk_addresses\x18\x03 \x03(\tR\x0echunkAddresses\"v\n" +
+	"\x19GetChunkAddressesResponse\x12\x1f\n" +
+	"\vchunk_count\x18\x01 \x01(\x04R\n" +
 	"chunkCount\x128\n" +
-	"\rchunk_details\x18\x03 \x03(\v2\x13.proto.ChunkDetailsR\fchunkDetails2\xa7\x02\n" +
+	"\rchunk_details\x18\x02 \x03(\v2\x13.proto.ChunkDetailsR\fchunkDetails2\xa7\x02\n" +
 	"\rMasterService\x12A\n" +
 	"\n" +
 	"CreateFile\x12\x18.proto.CreateFileRequest\x1a\x19.proto.CreateFileResponse\x12V\n" +
@@ -535,29 +499,24 @@ var file_master_proto_goTypes = []any{
 	(*GetChunkAddressesRequest)(nil),  // 6: proto.GetChunkAddressesRequest
 	(*ChunkDetails)(nil),              // 7: proto.ChunkDetails
 	(*GetChunkAddressesResponse)(nil), // 8: proto.GetChunkAddressesResponse
-	(Status)(0),                       // 9: proto.Status
-	(OperationType)(0),                // 10: proto.OperationType
+	(OperationType)(0),                // 9: proto.OperationType
 }
 var file_master_proto_depIdxs = []int32{
-	9,  // 0: proto.GetFilesResponse.status:type_name -> proto.Status
-	9,  // 1: proto.HeartBeatResponse.status:type_name -> proto.Status
-	9,  // 2: proto.CreateFileResponse.status:type_name -> proto.Status
-	10, // 3: proto.GetChunkAddressesRequest.type:type_name -> proto.OperationType
-	9,  // 4: proto.GetChunkAddressesResponse.status:type_name -> proto.Status
-	7,  // 5: proto.GetChunkAddressesResponse.chunk_details:type_name -> proto.ChunkDetails
-	4,  // 6: proto.MasterService.CreateFile:input_type -> proto.CreateFileRequest
-	6,  // 7: proto.MasterService.GetChunkAddresses:input_type -> proto.GetChunkAddressesRequest
-	2,  // 8: proto.MasterService.HeartBeat:input_type -> proto.HeartBeatRequest
-	0,  // 9: proto.MasterService.GetFiles:input_type -> proto.GetFilesRequest
-	5,  // 10: proto.MasterService.CreateFile:output_type -> proto.CreateFileResponse
-	8,  // 11: proto.MasterService.GetChunkAddresses:output_type -> proto.GetChunkAddressesResponse
-	3,  // 12: proto.MasterService.HeartBeat:output_type -> proto.HeartBeatResponse
-	1,  // 13: proto.MasterService.GetFiles:output_type -> proto.GetFilesResponse
-	10, // [10:14] is the sub-list for method output_type
-	6,  // [6:10] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	9, // 0: proto.GetChunkAddressesRequest.type:type_name -> proto.OperationType
+	7, // 1: proto.GetChunkAddressesResponse.chunk_details:type_name -> proto.ChunkDetails
+	4, // 2: proto.MasterService.CreateFile:input_type -> proto.CreateFileRequest
+	6, // 3: proto.MasterService.GetChunkAddresses:input_type -> proto.GetChunkAddressesRequest
+	2, // 4: proto.MasterService.HeartBeat:input_type -> proto.HeartBeatRequest
+	0, // 5: proto.MasterService.GetFiles:input_type -> proto.GetFilesRequest
+	5, // 6: proto.MasterService.CreateFile:output_type -> proto.CreateFileResponse
+	8, // 7: proto.MasterService.GetChunkAddresses:output_type -> proto.GetChunkAddressesResponse
+	3, // 8: proto.MasterService.HeartBeat:output_type -> proto.HeartBeatResponse
+	1, // 9: proto.MasterService.GetFiles:output_type -> proto.GetFilesResponse
+	6, // [6:10] is the sub-list for method output_type
+	2, // [2:6] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_master_proto_init() }

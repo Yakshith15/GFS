@@ -11,8 +11,6 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-var ErrCreateRejected = errors.New("chunkserver rejected create")
-
 var _ metadata.ChunkServerClient = (*Client)(nil)
 
 type Client struct {
@@ -29,14 +27,8 @@ func (c *Client) CreateChunk(ctx context.Context, addr string, handle uint64) er
 	if err != nil {
 		return err
 	}
-	resp, err := proto.NewChunkServerServiceClient(conn).CreateChunk(ctx, &proto.CreateChunkRequest{ChunkHandle: handle})
-	if err != nil {
-		return err
-	}
-	if resp.GetStatus() != proto.Status_OK {
-		return ErrCreateRejected
-	}
-	return nil
+	_, err = proto.NewChunkServerServiceClient(conn).CreateChunk(ctx, &proto.CreateChunkRequest{ChunkHandle: handle})
+	return err
 }
 
 func (c *Client) Close() error {

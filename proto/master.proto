@@ -12,12 +12,10 @@ service MasterService{
 }
 
 message GetFilesRequest{
-
 }
 
 message GetFilesResponse{
-    Status status = 1;
-    repeated string file_paths = 2;
+    repeated string file_paths = 1;
 }
 
 message HeartBeatRequest{
@@ -26,31 +24,28 @@ message HeartBeatRequest{
 }
 
 message HeartBeatResponse{
-    Status status = 1;
 }
 
 message CreateFileRequest{
-    string file_path=1;
+    string file_path = 1;
 }
 
-message CreateFileResponse {
-    Status status =1;
+message CreateFileResponse{
 }
 
 message GetChunkAddressesRequest{
-    string file_path =1;
-    OperationType type =2;
+    string file_path = 1;
+    OperationType type = 2;
     repeated uint64 indexes = 3;
 }
 
-message ChunkDetails {
+message ChunkDetails{
     uint64 index = 1;
     uint64 chunk_handle = 2;
     repeated string chunk_addresses = 3;
 }
 
-message GetChunkAddressesResponse {
-    Status status = 1;
-    uint64 chunk_count =2;
-    repeated ChunkDetails chunk_details = 3;
+message GetChunkAddressesResponse{
+    uint64 chunk_count = 1;
+    repeated ChunkDetails chunk_details = 2;
 }

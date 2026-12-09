@@ -224,6 +224,28 @@ Notes:
 - **Orphan handles** (on disk but in no file) are recorded like any other.
   Cleaning them up is **Phase 5 GC**.
 
+## Errors over gRPC
+- **No `Status` field in any reply.** Errors travel as gRPC status codes only.
+  A reply is either a message or an error, never both.
+- Store error → gRPC code (`server.toStatus`):
+  | Store error | Code |
+  |---|---|
+  | `ErrFileExists` | `AlreadyExists` |
+  | `ErrFileNotFound` | `NotFound` |
+  | `ErrChunkNotFound` | `OutOfRange` (read past end) |
+  | `ErrInvalidPath`, `ErrInvalidIndex`, `ErrInvalidAddress` | `InvalidArgument` |
+  | `ErrNotEnoughServers` | `Unavailable` (worth retrying later) |
+  | anything else | `Internal` |
+- An unknown `OperationType` → `InvalidArgument`.
+
+## Running the master
+- `cmd/master` flags: `-addr` (default `:7000`), `-replication`, `-max-chunks`,
+  `-heartbeat-interval`, `-missed-heartbeats`, `-create-timeout`. Defaults
+  come from `DefaultConfig()`.
+- A bad config exits with an error at startup.
+- Ctrl-C or SIGTERM stops the gRPC server gracefully, stops the dead-server
+  checker, and closes the chunkserver connections.
+
 ## Talking to chunkservers from the master
 - The store doesn't know about gRPC. It depends on a small interface,
   `metadata.ChunkServerClient` (`CreateChunk(ctx, addr, handle) error`),
