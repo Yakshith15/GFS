@@ -237,7 +237,7 @@ Notes:
 - The master keeps nothing on disk in Phase 1, so `nextHandle` restarts at 1.
 - **Learned from heartbeats:** any reported handle ≥ `nextHandle` raises it
   past that handle.
-- **Startup grace** (`StartupGracePeriod`, default 30s, flag `-startup-grace`,
+- **Startup grace** (`StartupGracePeriod`, default 90s, i.e. heartbeat interval × missed limit, so a server that heartbeated just before startup still reports in time; flag `-startup-grace`,
   0 disables): for that long after startup, a write lookup that would create a
   **new** chunk gets `ErrWarmingUp` (gRPC `Unavailable`; the client retries).
   This gives chunkservers time to report existing handles. Writes to existing
