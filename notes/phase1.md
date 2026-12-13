@@ -366,6 +366,71 @@ Notes:
   startup error exits 1. SIGINT/SIGTERM cancels the heartbeat loop and does a
   graceful stop.
 
+## Client library (`internal/client`)
+- `New(Config)`; `DefaultConfig(masterAddr)`: chunk size 64MB, cache TTL 1m,
+  RPC timeout 10s, 5 master attempts, backoff from 500ms doubling.
+  `Validate()` checks all of them. `Close()` closes every connection.
+- API: `Create(ctx, path)`, `List(ctx)`,
+  `Write(ctx, path, offset, data) (n int, err)`,
+  `Read(ctx, path, offset, length) ([]byte, error)`.
+- **Master calls** retry only on `Unavailable`, with doubling backoff, up to
+  `MaxAttempts`; every other error returns at once. Each call (master or
+  chunkserver) gets its own `RPCTimeout`, bounded by the caller's ctx.
+- **Cache:** (path, chunk index) → handle + locations, with a TTL. Lookups hit
+  the cache first and ask the master only for misses (one request for all of
+  them). A chunkserver `NotFound` removes the entry.
+- **Read:** chunk index = offset ÷ chunk size. Each chunk is read in 1MB pieces.
+  Each piece tries the replicas in the master's order; if all fail, drop the
+  entry, ask the master once more, try that list, then error. A chunkserver
+  `OutOfRange` counts as "no more data" (empty piece), `InvalidArgument`
+  returns at once.
+  - A chunk that comes back **short**: ask the master for the chunk count
+    (one extra call, only in this case). Last chunk → return the bytes +
+    `io.EOF`. Middle chunk → **fill the rest with zeros** (like a hole in a
+    Linux file) and keep going, so byte i is always file offset + i.
+  - An index the master says doesn't exist → bytes so far + `io.EOF`.
+- **Write:** the master creates missing chunks. Each chunk is written in 1MB
+  pieces, in order; each piece goes to every replica in parallel. The first
+  failed piece stops the write and returns `n` = bytes fully written to every
+  replica before it, plus the error. No retry.
+
+## `gfs` CLI (`cmd/gfs`)
+- `gfs [-master addr] [-chunk-size bytes] put|get|ls`. `-master` defaults to
+  `master:7000` (the docker-compose service name); `-chunk-size` defaults to
+  64MB and must match the chunkservers.
+- **put <local> <remote>:** open the local file first (missing → error, nothing
+  created), then `Create` (exists → error, nothing written). Stream the file
+  one chunk-size slice at a time, each `Write` at the next offset, so memory
+  stays at about one chunk. An empty file is only created.
+- **get <remote> <local>:** read one chunk-size at a time until `io.EOF` into a
+  temp file next to `<local>`, fsync, then rename over `<local>`. A failed get
+  removes the temp file and leaves an existing `<local>` untouched.
+- **ls:** one path per line.
+- Usage errors (unknown command, wrong argument count, bad flag) print the
+  usage and exit 2; any other error prints `gfs: ...` to stderr and exits 1.
+- The commands take a small `fileSystem` interface, so tests use an in-memory
+  fake instead of a cluster.
+
+## Docker (`Dockerfile`, `docker-compose.yml`)
+- **One image** (`gfs:phase1`) with all three binaries (`master`,
+  `chunkserver`, `gfs`), built in a Go stage and copied onto Alpine. Every
+  compose service uses it and picks its own command.
+- **Services:** `master` (`:7000`), `chunkserver1..3` (`:7001` each, own data
+  dir `/gfs`, advertise `chunkserverN:7001`, master `master:7000`), and `gfs`
+  (the CLI, in the `cli` profile, so `up` doesn't start it).
+- **Data:** each chunkserver has a named volume (`cs1-data`..`cs3-data`) at
+  `/gfs`. `docker compose down` keeps them; `down -v` wipes them.
+- **Files in and out:** `./data` on the host is mounted at `/data` in the `gfs`
+  container (`/data/` is gitignored):
+  ```
+  docker compose up -d --build
+  docker compose run --rm gfs put /data/photo.jpg /photo.jpg
+  docker compose run --rm gfs get /photo.jpg /data/copy.jpg
+  docker compose run --rm gfs ls
+  ```
+- The master refuses to create new chunks for its first 90s (startup wait), so
+  a `put` right after `up` gets `Unavailable`.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.

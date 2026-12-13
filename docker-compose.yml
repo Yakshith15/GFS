@@ -1,0 +1,46 @@
+x-gfs-image: &gfs-image
+  build: .
+  image: gfs:phase1
+
+services:
+  master:
+    <<: *gfs-image
+    command: ["master", "-addr", ":7000"]
+
+  chunkserver1:
+    <<: *gfs-image
+    command: ["chunkserver", "-addr", ":7001", "-data-dir", "/gfs", "-master", "master:7000", "-advertise-addr", "chunkserver1:7001"]
+    volumes:
+      - cs1-data:/gfs
+    depends_on:
+      - master
+
+  chunkserver2:
+    <<: *gfs-image
+    command: ["chunkserver", "-addr", ":7001", "-data-dir", "/gfs", "-master", "master:7000", "-advertise-addr", "chunkserver2:7001"]
+    volumes:
+      - cs2-data:/gfs
+    depends_on:
+      - master
+
+  chunkserver3:
+    <<: *gfs-image
+    command: ["chunkserver", "-addr", ":7001", "-data-dir", "/gfs", "-master", "master:7000", "-advertise-addr", "chunkserver3:7001"]
+    volumes:
+      - cs3-data:/gfs
+    depends_on:
+      - master
+
+  gfs:
+    <<: *gfs-image
+    profiles: ["cli"]
+    entrypoint: ["gfs", "-master", "master:7000"]
+    volumes:
+      - ./data:/data
+    depends_on:
+      - master
+
+volumes:
+  cs1-data:
+  cs2-data:
+  cs3-data:
