@@ -411,6 +411,26 @@ Notes:
 - The commands take a small `fileSystem` interface, so tests use an in-memory
   fake instead of a cluster.
 
+## Docker (`Dockerfile`, `docker-compose.yml`)
+- **One image** (`gfs:phase1`) with all three binaries (`master`,
+  `chunkserver`, `gfs`), built in a Go stage and copied onto Alpine. Every
+  compose service uses it and picks its own command.
+- **Services:** `master` (`:7000`), `chunkserver1..3` (`:7001` each, own data
+  dir `/gfs`, advertise `chunkserverN:7001`, master `master:7000`), and `gfs`
+  (the CLI, in the `cli` profile, so `up` doesn't start it).
+- **Data:** each chunkserver has a named volume (`cs1-data`..`cs3-data`) at
+  `/gfs`. `docker compose down` keeps them; `down -v` wipes them.
+- **Files in and out:** `./data` on the host is mounted at `/data` in the `gfs`
+  container (`/data/` is gitignored):
+  ```
+  docker compose up -d --build
+  docker compose run --rm gfs put /data/photo.jpg /photo.jpg
+  docker compose run --rm gfs get /photo.jpg /data/copy.jpg
+  docker compose run --rm gfs ls
+  ```
+- The master refuses to create new chunks for its first 90s (startup wait), so
+  a `put` right after `up` gets `Unavailable`.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
