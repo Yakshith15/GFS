@@ -307,6 +307,32 @@ Notes:
 - Checked by every store method that takes a path: `CreateFile` and
   `GetChunks`.
 
+## Chunkserver storage (`internal/chunkserver/storage`)
+- **Layout:** one file per chunk, named by its handle (`<data-dir>/34`, no
+  extension). The data dir is a parameter; the chunkserver runs only in Docker
+  with `/gfs` (flag `-data-dir`). Tests use a temp dir.
+- **Chunk size:** `common.DefaultChunkSize` = 64MB, shared with the client;
+  passed in as a parameter (flag `-chunk-size`), must be > 0. Not enforced
+  across the cluster in Phase 1.
+- **Startup:** create the dir if missing, list it, parse each name as a
+  `uint64` handle; skip folders and non-numeric names (`.DS_Store`, `foo`,
+  `34.tmp`). The map is filled before serving. No separate manifest file: the
+  chunk files are the record.
+- **In memory:** `map[handle]*chunk`, each chunk holding a `sync.RWMutex`. The
+  map has its own RWMutex, held only to touch the map, never during disk I/O.
+- **CreateChunk:** check the map (read lock); exists → `ErrChunkExists`.
+  Create the empty file without the lock, fsync it and the directory, then add
+  the entry under the write lock. File errors return as-is (→ `Internal`).
+- **ReadChunk:** `length` > chunk size → `ErrInvalidArgument`. Unknown handle →
+  `ErrChunkNotFound`. Chunk read lock, open per request. Empty chunk at offset 0
+  → empty data. Otherwise offset ≥ size on disk → `ErrOutOfRange`; else up to
+  `length` bytes, cut at EOF.
+- **WriteChunk:** unknown handle → `ErrChunkNotFound`. Chunk write lock.
+  `offset + len(data)` > chunk size → `ErrInvalidArgument`; offset past current
+  EOF → `ErrInvalidArgument`. Offset == EOF appends, below EOF overwrites.
+  `WriteAt`, then fsync before acking.
+- **Handles():** sorted map keys, for heartbeats.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
