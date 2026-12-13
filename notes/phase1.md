@@ -357,6 +357,15 @@ Notes:
   serving. Stops when ctx is cancelled. The master client is created once by
   the caller and reused.
 
+## Running the chunkserver (`cmd/chunkserver`)
+- Flags: `-addr` (`:7001`), `-data-dir` (`/gfs`), `-chunk-size` (64MB),
+  `-master` and `-advertise-addr` (both required), `-heartbeat-interval` (30s),
+  `-heartbeat-timeout` (5s).
+- Startup order: validate the heartbeat config → open storage (scan) → create
+  the master client → listen → serve gRPC → start the heartbeat loop. Any
+  startup error exits 1. SIGINT/SIGTERM cancels the heartbeat loop and does a
+  graceful stop.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
