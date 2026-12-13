@@ -343,6 +343,20 @@ Notes:
   most `common.MaxPieceSize` (1MB). The handler rejects a `length` or
   `len(data)` above it with InvalidArgument before touching storage.
 
+## Chunkserver heartbeat (`internal/chunkserver/server/heartbeat.go`)
+- `HeartbeatConfig{MasterAddr, AdvertiseAddr, Interval, Timeout}`; defaults
+  30s interval (matches the master) and 5s per-call timeout. `Validate()`
+  requires both addresses and positive durations (a zero interval would panic
+  the ticker).
+- **AdvertiseAddr** is the address the master hands to clients, so in Docker it
+  is the service name (`chunkserver1:7001`), not `:7001`.
+- `RunHeartbeat(ctx, masterClient, cfg)`: sends one heartbeat immediately at
+  startup (so the master learns existing handles inside its 90s startup wait),
+  then one per tick. Each sends the advertise address plus `store.Handles()`.
+- **Failure:** log it and try again at the next tick; the chunkserver keeps
+  serving. Stops when ctx is cancelled. The master client is created once by
+  the caller and reused.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
