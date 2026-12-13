@@ -394,6 +394,23 @@ Notes:
   failed piece stops the write and returns `n` = bytes fully written to every
   replica before it, plus the error. No retry.
 
+## `gfs` CLI (`cmd/gfs`)
+- `gfs [-master addr] [-chunk-size bytes] put|get|ls`. `-master` defaults to
+  `master:7000` (the docker-compose service name); `-chunk-size` defaults to
+  64MB and must match the chunkservers.
+- **put <local> <remote>:** open the local file first (missing → error, nothing
+  created), then `Create` (exists → error, nothing written). Stream the file
+  one chunk-size slice at a time, each `Write` at the next offset, so memory
+  stays at about one chunk. An empty file is only created.
+- **get <remote> <local>:** read one chunk-size at a time until `io.EOF` into a
+  temp file next to `<local>`, fsync, then rename over `<local>`. A failed get
+  removes the temp file and leaves an existing `<local>` untouched.
+- **ls:** one path per line.
+- Usage errors (unknown command, wrong argument count, bad flag) print the
+  usage and exit 2; any other error prints `gfs: ...` to stderr and exits 1.
+- The commands take a small `fileSystem` interface, so tests use an in-memory
+  fake instead of a cluster.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
