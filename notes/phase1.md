@@ -333,6 +333,16 @@ Notes:
   `WriteAt`, then fsync before acking.
 - **Handles():** sorted map keys, for heartbeats.
 
+## Chunkserver gRPC handlers (`internal/chunkserver/server`)
+- `CreateChunk`, `WriteChunk`, `ReadChunk` call the storage and map its errors
+  with `toStatus`: `ErrChunkExists` → AlreadyExists, `ErrChunkNotFound` →
+  NotFound, `ErrOutOfRange` → OutOfRange, `ErrInvalidArgument` →
+  InvalidArgument, anything else → Internal.
+- **Pieces:** gRPC's default message limit is 4MB, so a 64MB chunk is never
+  moved in one message. The client splits reads and writes into pieces of at
+  most `common.MaxPieceSize` (1MB). The handler rejects a `length` or
+  `len(data)` above it with InvalidArgument before touching storage.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
