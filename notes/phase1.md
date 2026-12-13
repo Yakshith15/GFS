@@ -366,6 +366,34 @@ Notes:
   startup error exits 1. SIGINT/SIGTERM cancels the heartbeat loop and does a
   graceful stop.
 
+## Client library (`internal/client`)
+- `New(Config)`; `DefaultConfig(masterAddr)`: chunk size 64MB, cache TTL 1m,
+  RPC timeout 10s, 5 master attempts, backoff from 500ms doubling.
+  `Validate()` checks all of them. `Close()` closes every connection.
+- API: `Create(ctx, path)`, `List(ctx)`,
+  `Write(ctx, path, offset, data) (n int, err)`,
+  `Read(ctx, path, offset, length) ([]byte, error)`.
+- **Master calls** retry only on `Unavailable`, with doubling backoff, up to
+  `MaxAttempts`; every other error returns at once. Each call (master or
+  chunkserver) gets its own `RPCTimeout`, bounded by the caller's ctx.
+- **Cache:** (path, chunk index) → handle + locations, with a TTL. Lookups hit
+  the cache first and ask the master only for misses (one request for all of
+  them). A chunkserver `NotFound` removes the entry.
+- **Read:** chunk index = offset ÷ chunk size. Each chunk is read in 1MB pieces.
+  Each piece tries the replicas in the master's order; if all fail, drop the
+  entry, ask the master once more, try that list, then error. A chunkserver
+  `OutOfRange` counts as "no more data" (empty piece), `InvalidArgument`
+  returns at once.
+  - A chunk that comes back **short**: ask the master for the chunk count
+    (one extra call, only in this case). Last chunk → return the bytes +
+    `io.EOF`. Middle chunk → **fill the rest with zeros** (like a hole in a
+    Linux file) and keep going, so byte i is always file offset + i.
+  - An index the master says doesn't exist → bytes so far + `io.EOF`.
+- **Write:** the master creates missing chunks. Each chunk is written in 1MB
+  pieces, in order; each piece goes to every replica in parallel. The first
+  failed piece stops the write and returns `n` = bytes fully written to every
+  replica before it, plus the error. No retry.
+
 ## Process
 - Agreed after Round 1: shorten the brainstorm: two more rounds
   (chunkservers + heartbeats, client read/write), then file structure.
