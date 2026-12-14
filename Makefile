@@ -1,4 +1,4 @@
-.PHONY: proto up down logs put get ls
+.PHONY: proto up down wipe logs put get ls
 
 # Regenerate Go code from the .proto files. Rerun after any .proto change.
 proto:
@@ -12,6 +12,9 @@ up:
 
 down:
 	docker compose --profile cli down
+
+wipe:
+	docker compose --profile cli down -v
 
 logs:
 	docker compose logs -f -t $(SERVICE) | grep --line-buffered -v "INFO:"
